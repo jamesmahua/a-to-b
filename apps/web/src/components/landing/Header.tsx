@@ -55,7 +55,7 @@ export default function Header() {
           <a href="#features" style={{ color: 'var(--color-gray-600)', fontSize: 'var(--text-sm)', fontWeight: 'var(--font-medium)' }}>
             Features
           </a>
-          <button style={{
+          <a href="/shop" style={{
             backgroundColor: 'var(--brand-primary)',
             color: 'white',
             border: 'none',
@@ -63,9 +63,10 @@ export default function Header() {
             padding: 'var(--space-2) var(--space-6)',
             fontSize: 'var(--text-sm)',
             fontWeight: 'var(--font-semi)',
+            textDecoration: 'none',
           }}>
-            Coming Soon
-          </button>
+            Try the demo
+          </a>
         </nav>
       </div>
     </header>

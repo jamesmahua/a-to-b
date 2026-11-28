@@ -18,7 +18,9 @@
     "seed:emulator": "tsx scripts/seed/seed.ts",
     "seed:real": "tsx scripts/seed/seed.ts --real",
     "test": "turbo run test",
-    "deploy:rules": "firebase deploy --only firestore:rules,firestore:indexes --project a-two-b"
+    "deploy:rules": "firebase deploy --only firestore:rules,firestore:indexes --project a-two-b",
+    "build:hosting": "node scripts/build-hosting.mjs",
+    "deploy:hosting": "firebase deploy --only hosting --project a-two-b"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^6.0.0",

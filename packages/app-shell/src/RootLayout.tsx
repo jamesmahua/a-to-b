@@ -1,10 +1,12 @@
 import type { ComponentType, ReactNode } from 'react'
 import { Stack } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
+import { View } from 'react-native'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import type { Role } from '@repo/types'
 import { AuthProvider } from '@repo/firebase'
 import { theme } from '@repo/ui'
+import { DemoBanner } from './DemoBanner'
 
 /** Lets an app add its own app-wide state (e.g. the customer's cart) inside login. */
 type ProvidersComponent = ComponentType<{ children: ReactNode }>
@@ -23,12 +25,15 @@ export function RootLayout({ appRole, Providers = NoProviders }: { appRole: Role
       <AuthProvider appRole={appRole}>
         <Providers>
           <StatusBar style="dark" />
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              contentStyle: { backgroundColor: theme.color.surfacePage },
-            }}
-          />
+          <View style={{ flex: 1 }}>
+            <DemoBanner />
+            <Stack
+              screenOptions={{
+                headerShown: false,
+                contentStyle: { backgroundColor: theme.color.surfacePage },
+              }}
+            />
+          </View>
         </Providers>
       </AuthProvider>
     </SafeAreaProvider>

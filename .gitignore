@@ -38,6 +38,7 @@ yarn-error.log*
 *.pem
 
 # Firebase
+/hosting/
 .firebase/
 firebase-debug.log
 firestore-debug.log

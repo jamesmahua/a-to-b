@@ -3,7 +3,12 @@
  */
 import type { OpeningHours, StoreCategory, Suburb, Vertical } from '@repo/types'
 
-export const DEMO_PASSWORD = 'Demo1234!'
+/**
+ * Emulator: a fixed, public password (fine: local only).
+ * Real project: set SEED_DEMO_PASSWORD before `npm run seed:real`. The repo's password is
+ * public, so the seed refuses to use it on the live site.
+ */
+export const LOCAL_DEMO_PASSWORD = 'Demo1234!'
 
 export const SUBURBS: Omit<Suburb, 'id'>[] = [
   'Benoni Central',

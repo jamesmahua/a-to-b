@@ -5,7 +5,7 @@
  *   Local emulators (safe, free):   npm run emulators      (one terminal)
  *                                   npm run seed:emulator  (another terminal)
  *
- *   Real project (a-two-b):         npm run seed -- --real
+ *   Real project (a-two-b):         npm run seed:real   (with SEED_DEMO_PASSWORD set)
  *     Needs a service-account key: Firebase console → Project settings → Service accounts
  *     → Generate new private key. Save it OUTSIDE the repo and set
  *     GOOGLE_APPLICATION_CREDENTIALS to its path. Never commit it.
@@ -24,7 +24,7 @@ import {
   type OrderStatus,
   type Role,
 } from '@repo/types'
-import { DEMO_PASSWORD, KOTA, SPAZA, SUBURBS, cats, slug, type SeedStore } from './data'
+import { LOCAL_DEMO_PASSWORD, KOTA, SPAZA, SUBURBS, cats, slug, type SeedStore } from './data'
 
 const real = process.argv.includes('--real')
 const projectId = real ? (process.env.FIREBASE_PROJECT_ID ?? 'a-two-b') : 'demo-kk'
@@ -34,6 +34,12 @@ if (!real) {
   process.env.FIREBASE_AUTH_EMULATOR_HOST ??= '127.0.0.1:9099'
 } else if (!process.env.GOOGLE_APPLICATION_CREDENTIALS) {
   console.error('✖ Set GOOGLE_APPLICATION_CREDENTIALS to your service-account key file first (see the top of this file).')
+  process.exit(1)
+}
+
+const DEMO_PASSWORD = real ? (process.env.SEED_DEMO_PASSWORD ?? '') : LOCAL_DEMO_PASSWORD
+if (real && (DEMO_PASSWORD.length < 10 || DEMO_PASSWORD === LOCAL_DEMO_PASSWORD)) {
+  console.error('✖ Set SEED_DEMO_PASSWORD to a new password (10+ characters) for the live demo accounts.')
   process.exit(1)
 }
 
@@ -78,6 +84,8 @@ async function upsertAccount(a: Account): Promise<string> {
   let uid: string
   try {
     uid = (await auth.getUserByEmail(a.email)).uid
+    // Re-running on the real project resets the demo password to SEED_DEMO_PASSWORD.
+    if (real) await auth.updateUser(uid, { password: DEMO_PASSWORD })
   } catch {
     uid = (await auth.createUser({ email: a.email, password: DEMO_PASSWORD, displayName: a.displayName, emailVerified: true })).uid
   }
@@ -271,7 +279,7 @@ async function main() {
   await seedOrders(uids.customer!, uids.driver!)
   console.log('✔ 8 orders (one in every status)')
 
-  console.log('\nDemo logins (password for all: ' + DEMO_PASSWORD + ')')
+  console.log('\nDemo logins (password for all: ' + (real ? 'the SEED_DEMO_PASSWORD you set' : DEMO_PASSWORD) + ')')
   for (const a of ACCOUNTS) console.log(`  ${a.role.padEnd(12)} ${a.email}`)
 }
 
