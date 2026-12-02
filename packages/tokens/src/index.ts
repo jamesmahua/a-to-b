@@ -129,10 +129,18 @@ export function themeToCssVars(t: Theme = themes[ACTIVE_THEME]): string {
     `--brand-primary-soft: ${c.brandPrimarySoft};`,
     `--surface-page: ${c.surfacePage};`,
     `--surface-card: ${c.surfaceCard};`,
+    `--surface-sunken: ${c.surfaceSunken};`,
+    `--surface-inverse: ${c.textStrong};`,
     `--text-strong: ${c.textStrong};`,
     `--text-body: ${c.textBody};`,
     `--text-muted: ${c.textMuted};`,
+    `--text-inverse: ${c.textInverse};`,
     `--border-subtle: ${c.borderSubtle};`,
+    `--border-strong: ${c.borderStrong};`,
+    `--success: ${c.success};`,
+    `--warning: ${c.warning};`,
+    `--danger: ${c.danger};`,
+    `--info: ${c.info};`,
     ...Object.entries(c.vertical).map(([k, v]) => `--vertical-${k}: ${v};`),
   ]
   return `:root {\n  ${lines.join('\n  ')}\n}\n`

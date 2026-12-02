@@ -1,69 +1,30 @@
-const steps = [
+const STEPS = [
   {
-    emoji: '📱',
-    title: '1. Browse & Order',
-    description: 'Select from local stores, add items to your cart, and checkout in seconds.',
+    title: 'Klick',
+    text: 'Pick your suburb, browse the stores that deliver to you and fill one cart, even from more than one store.',
   },
   {
-    emoji: '📍',
-    title: '2. Track in Real-Time',
-    description: 'Watch your order journey from store to your doorstep with live GPS tracking.',
+    title: 'Pay, fees in plain sight',
+    text: 'Before you pay you see the item prices, the service fee and the delivery fee. Nothing gets added later.',
   },
   {
-    emoji: '🚚',
-    title: '3. Receive & Enjoy',
-    description: 'Get your order delivered fast and fresh, with WhatsApp updates every step of the way.',
+    title: 'Kolleka',
+    text: 'Follow your order as the store prepares it and the driver brings it to your door.',
   },
 ]
 
 export default function HowItWorks() {
   return (
-    <section id="how-it-works" style={{
-      backgroundColor: 'var(--color-white)',
-      padding: 'var(--space-20) var(--space-6)',
-    }}>
-      <div style={{ maxWidth: 'var(--max-width)', margin: '0 auto' }}>
-        <h2 style={{
-          textAlign: 'center',
-          fontSize: 'var(--text-3xl)',
-          fontWeight: 'var(--font-bold)',
-          color: 'var(--color-gray-900)',
-          marginBottom: 'var(--space-12)',
-        }}>
-          How It Works
-        </h2>
-
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
-          gap: 'var(--space-8)',
-        }}>
-          {steps.map((step) => (
-            <div key={step.title} style={{ textAlign: 'center' }}>
-              <div style={{
-                width: 72,
-                height: 72,
-                backgroundColor: 'var(--brand-primary-light)',
-                borderRadius: '50%',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                margin: '0 auto var(--space-5)',
-                fontSize: 32,
-              }}>
-                {step.emoji}
-              </div>
-              <h3 style={{
-                fontSize: 'var(--text-xl)',
-                fontWeight: 'var(--font-semi)',
-                color: 'var(--color-gray-900)',
-                marginBottom: 'var(--space-3)',
-              }}>
-                {step.title}
-              </h3>
-              <p style={{ color: 'var(--color-gray-500)', lineHeight: 1.7 }}>
-                {step.description}
-              </p>
+    <section id="how-it-works" className="section">
+      <div className="wrap">
+        <p className="eyebrow muted">How it works</p>
+        <h2 className="display-m">Three steps. That’s it.</h2>
+        <div className="steps">
+          {STEPS.map((s, i) => (
+            <div key={s.title} className="card">
+              <span className="step-num">{i + 1}</span>
+              <h3>{s.title}</h3>
+              <p>{s.text}</p>
             </div>
           ))}
         </div>
