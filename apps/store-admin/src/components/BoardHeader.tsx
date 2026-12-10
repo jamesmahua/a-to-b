@@ -1,36 +1,39 @@
 import { Pressable, StyleSheet, View } from 'react-native'
+import { Link } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { signOut } from '@repo/firebase'
-import { TRADING_STATUS_LABELS, type TradingStatus } from '@repo/types'
-import { AppText, Tag, theme } from '@repo/ui'
+import type { Store } from '@repo/types'
+import { AppText, theme } from '@repo/ui'
+import { TradingStatusControl } from './TradingStatusControl'
 
-const TRADING_COLOURS: Record<TradingStatus, string> = {
-  open: theme.color.success,
-  paused: theme.color.warning,
-  closed: theme.color.textMuted,
-}
-
-/** Top of the store admin app: store name, open/paused/closed, log out. */
-export function BoardHeader({ storeName, tradingStatus }: { storeName: string; tradingStatus?: TradingStatus }) {
+/**
+ * Top of the store admin app: store name, Products link, log out, and the
+ * Open / Paused / Closed switch (only once the store is approved, because a
+ * pending store isn't visible to customers anyway).
+ */
+export function BoardHeader({ store }: { store: Pick<Store, 'id' | 'name' | 'approval' | 'tradingStatus'> }) {
   const insets = useSafeAreaInsets() // keeps clear of the phone's notch / status bar
   return (
     <View style={[styles.bar, { paddingTop: theme.space[2] + insets.top }]}>
-      <View style={styles.row}>
-        <View style={{ flex: 1, gap: theme.space[1] }}>
-          <AppText variant="heading" numberOfLines={1}>
-            {storeName}
+      <View style={styles.inner}>
+        <View style={styles.row}>
+          <AppText variant="heading" numberOfLines={1} style={{ flex: 1 }}>
+            {store.name}
           </AppText>
-          {tradingStatus ? (
-            <Tag label={TRADING_STATUS_LABELS[tradingStatus]} color={TRADING_COLOURS[tradingStatus]} />
-          ) : null}
+          <Link href="/products" asChild>
+            <Pressable accessibilityRole="link" style={({ pressed }) => [styles.button, pressed && { opacity: 0.7 }]}>
+              <AppText variant="label">Products</AppText>
+            </Pressable>
+          </Link>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => signOut()}
+            style={({ pressed }) => [styles.button, pressed && { opacity: 0.7 }]}
+          >
+            <AppText variant="label">Log out</AppText>
+          </Pressable>
         </View>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => signOut()}
-          style={({ pressed }) => [styles.button, pressed && { opacity: 0.7 }]}
-        >
-          <AppText variant="label">Log out</AppText>
-        </Pressable>
+        {store.approval === 'approved' ? <TradingStatusControl storeId={store.id} status={store.tradingStatus} /> : null}
       </View>
     </View>
   )
@@ -45,6 +48,7 @@ const styles = StyleSheet.create({
     borderBottomColor: theme.color.borderSubtle,
     alignItems: 'center',
   },
-  row: { width: '100%', maxWidth: 640, flexDirection: 'row', alignItems: 'center', gap: theme.space[2] },
+  inner: { width: '100%', maxWidth: 640, gap: theme.space[2] },
+  row: { flexDirection: 'row', alignItems: 'center', gap: theme.space[1] },
   button: { minHeight: theme.touch, justifyContent: 'center', paddingHorizontal: theme.space[2] },
 })

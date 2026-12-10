@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { onAuthStateChanged, type User } from 'firebase/auth'
+import { onAuthStateChanged, signOut as firebaseSignOut, type User } from 'firebase/auth'
 import { onSnapshot } from 'firebase/firestore'
 import { ROLE_APPS, type Role, type UserProfile } from '@repo/types'
 import { getAuthInstance } from './app'
@@ -31,6 +31,23 @@ interface AuthState {
 
 const AuthContext = createContext<AuthState | null>(null)
 
+/**
+ * Login errors that mean the saved login is dead for good: the account was
+ * deleted or disabled, or (in development) the emulators were restarted and
+ * wiped. Network errors are NOT in this list: offline users stay logged in.
+ */
+const DEAD_LOGIN_CODES = new Set([
+  'auth/invalid-refresh-token',
+  'auth/user-token-expired',
+  'auth/user-not-found',
+  'auth/user-disabled',
+  'auth/invalid-user-token',
+])
+
+export function isDeadLoginError(error: unknown): boolean {
+  return DEAD_LOGIN_CODES.has((error as { code?: string } | null)?.code ?? '')
+}
+
 interface AuthProviderProps {
   /** Which role this app serves. Sign-ups in this app get this role. */
   appRole: Role
@@ -58,6 +75,11 @@ export function AuthProvider({ appRole, children }: AuthProviderProps) {
         return
       }
       setProfileChecked(false)
+      // Check the saved login is still valid. Without this, a dead login leaves
+      // Firestore stuck in offline mode, quietly showing old data from its cache.
+      firebaseUser.getIdToken(true).catch((err) => {
+        if (isDeadLoginError(err)) void firebaseSignOut(getAuthInstance())
+      })
       // Live: if super admin changes their role or approves their store, the app updates.
       stopProfile = onSnapshot(
         userRef(firebaseUser.uid),

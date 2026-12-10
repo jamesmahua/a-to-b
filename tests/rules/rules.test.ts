@@ -255,6 +255,14 @@ describe('products', () => {
     await assertSucceeds(updateDoc(doc(db, 'stores/store1/products/p1'), { inStock: false }))
   })
 
+  it('lets the store admin change a price and mark a product sold out (Products screen)', async () => {
+    await setDoc(doc(as('storeAdmin'), 'stores/store1/products/p1'), product())
+    await assertSucceeds(updateDoc(doc(as('storeAdmin'), 'stores/store1/products/p1'), { basePriceCents: 2450 }))
+    await assertFails(updateDoc(doc(as('storeAdmin'), 'stores/store1/products/p1'), { basePriceCents: 0 }))
+    await assertFails(updateDoc(doc(as('otherStoreAdmin'), 'stores/store1/products/p1'), { basePriceCents: 1 }))
+    await assertFails(updateDoc(doc(as('otherStoreAdmin'), 'stores/store1/products/p1'), { inStock: false }))
+  })
+
   it('blocks zero or negative prices', async () => {
     await assertFails(setDoc(doc(as('storeAdmin'), 'stores/store1/products/p2'), product({ basePriceCents: 0 })))
     await assertFails(setDoc(doc(as('storeAdmin'), 'stores/store1/products/p2'), product({ basePriceCents: -100 })))

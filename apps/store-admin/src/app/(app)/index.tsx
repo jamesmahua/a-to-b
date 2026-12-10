@@ -79,7 +79,7 @@ export default function OrdersBoard() {
 
   return (
     <View style={{ flex: 1 }}>
-      <BoardHeader storeName={store.name} tradingStatus={store.tradingStatus} />
+      <BoardHeader store={store} />
       <Screen maxWidth={640}>
         {store.approval !== 'approved' ? (
           <Notice tone="info">
@@ -88,7 +88,7 @@ export default function OrdersBoard() {
         ) : null}
         {store.approval === 'approved' && store.tradingStatus !== 'open' ? (
           <Notice tone="info">
-            Your store is {store.tradingStatus}, so customers can’t place new orders. Orders already placed still show here.
+            Your store is {store.tradingStatus}, so customers can’t place new orders. Orders already placed still show here. Tap Open above when you’re ready.
           </Notice>
         ) : null}
 
