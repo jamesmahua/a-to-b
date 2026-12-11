@@ -106,7 +106,9 @@ describe('approval gate', () => {
   })
 
   it('explains every other state', () => {
-    expect(approvalGate(null)?.title).toBeTruthy()
+    expect(approvalGate(null)?.action).toBe('apply')
+    expect(approvalGate(d('applied'))?.action).toBe('edit')
+    expect(approvalGate(d('rejected'))?.action).toBeNull()
     expect(approvalGate(d('applied'))?.title).toBe('Application received')
     expect(approvalGate(d('in_review'))?.title).toBe('Application received')
     expect(approvalGate(d('rejected', 'Licence expired'))?.body).toContain('Licence expired')

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, View } from 'react-native'
+import { useRouter } from 'expo-router'
 import { clearFinishedJob, markOrderCollected, markOrderDelivered, setDriverOnline, useAuth } from '@repo/firebase'
-import { AppText, Card, Notice, Screen, Stack, theme } from '@repo/ui'
+import { AppText, Button, Card, Notice, Screen, Stack, theme } from '@repo/ui'
 import { ConfirmSheet } from '../../components/ConfirmSheet'
 import { DriverHeader } from '../../components/DriverHeader'
 import { JobCard } from '../../components/JobCard'
@@ -30,6 +31,7 @@ type Confirming = { kind: 'collect' | 'deliver'; orderId: string } | null
  */
 export default function DriverHome() {
   const { user, profile } = useAuth()
+  const router = useRouter()
   const uid = user?.uid ?? ''
   const { driver, error: driverError } = useMyDriver(uid)
   const { orders, error: ordersError } = useMyOrders(uid)
@@ -134,6 +136,10 @@ export default function DriverHome() {
           <Card>
             <AppText variant="heading">{gate.title}</AppText>
             <AppText>{gate.body}</AppText>
+            {gate.action === 'apply' ? <Button label="Apply to drive" onPress={() => router.push('/apply')} /> : null}
+            {gate.action === 'edit' ? (
+              <Button label="Edit my application" variant="secondary" onPress={() => router.push('/apply')} />
+            ) : null}
           </Card>
         ) : null}
 

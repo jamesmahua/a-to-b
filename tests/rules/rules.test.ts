@@ -477,6 +477,42 @@ describe('drivers', () => {
     await assertFails(setDoc(doc(as('otherDriver'), 'drivers/otherDriver'), driverDoc({ uid: 'otherDriver', approval: 'approved' })))
   })
 
+  // The application form (spec §10.2 step 2): submitDriverApplication / updateDriverApplication.
+  const application = {
+    email: 'driver@example.com',
+    dateOfBirth: '1998-04-23',
+    documentType: 'zep',
+    documentExpiry: '2027-05-28',
+    licenceCode: 'A1',
+    licenceExpiry: '2029-01-31',
+    consentVersion: '2026-12-11',
+    consentedAt: serverTimestamp(),
+    submittedAt: serverTimestamp(),
+  }
+
+  it('lets a driver send the application form, and change it before a decision', async () => {
+    await assertSucceeds(setDoc(doc(as('driver'), 'drivers/driver'), driverDoc({ application })))
+    await assertSucceeds(
+      updateDoc(doc(as('driver'), 'drivers/driver'), {
+        'application.licenceCode': 'A',
+        operatingSuburbIds: ['northmead'],
+        updatedAt: serverTimestamp(),
+      }),
+    )
+  })
+
+  it('locks the application once K&K has decided', async () => {
+    await seed(async (db) => setDoc(doc(db, 'drivers/driver'), driverDoc({ application, approval: 'rejected' })))
+    await assertFails(updateDoc(doc(as('driver'), 'drivers/driver'), { 'application.licenceCode': 'A' }))
+  })
+
+  it('only super admin lists waiting applications', async () => {
+    await seed(async (db) => setDoc(doc(db, 'drivers/driver'), driverDoc({ application })))
+    const waiting = (db: Firestore) => query(collection(db, 'drivers'), where('approval', 'in', ['applied', 'in_review']))
+    await assertSucceeds(getDocs(waiting(as('admin'))))
+    await assertFails(getDocs(waiting(as('driver'))))
+  })
+
   it('blocks a driver approving or verifying themselves', async () => {
     await seed(async (db) => setDoc(doc(db, 'drivers/driver'), driverDoc()))
     await assertFails(updateDoc(doc(as('driver'), 'drivers/driver'), { approval: 'approved' }))

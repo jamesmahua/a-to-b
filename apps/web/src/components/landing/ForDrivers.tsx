@@ -20,9 +20,9 @@ export default function ForDrivers() {
             ))}
           </ul>
           <p className="muted" style={{ margin: '0 0 24px' }}>
-            Motorbike, car or bicycle. Applying in the app is coming soon.
+            Motorbike, car or bicycle. Applying takes about 3 minutes; we check your documents with you in person.
           </p>
-          <a className="btn btn-outline-light btn-lg" href="/driver">See the driver app</a>
+          <a className="btn btn-primary btn-lg btn-pop" href="/driver/apply">Apply to drive</a>
         </div>
         <div className="job" aria-label="Example driver job">
           <div className="top">

@@ -69,6 +69,7 @@ const ACCOUNTS: Account[] = [
   { key: 'driver', role: 'driver', email: 'driver@demo.kandk.co.za', displayName: 'Demo Driver', phone: '0820000003', suburb: 'Benoni Central', storeId: null },
   { key: 'driver2', role: 'driver', email: 'driver2@demo.kandk.co.za', displayName: 'Thandi Driver', phone: '0820000006', suburb: 'Northmead', storeId: null },
   { key: 'driver3', role: 'driver', email: 'driver3@demo.kandk.co.za', displayName: 'Kagiso Driver', phone: '0820000007', suburb: 'Wattville', storeId: null },
+  { key: 'driver4', role: 'driver', email: 'driver4@demo.kandk.co.za', displayName: 'Lindiwe Applicant', phone: '0820000008', suburb: 'Northmead', storeId: null },
   {
     key: 'superAdmin',
     role: 'super_admin',
@@ -275,6 +276,39 @@ async function main() {
     })
   }
   console.log(`✔ ${drivers.length} approved drivers`)
+
+  // One application waiting for a decision, so super admin's approvals list has
+  // something to show (spec §10.2 step 2, §10.5 step 2).
+  const applicant = ACCOUNTS.find((x) => x.key === 'driver4')!
+  await db.doc(`drivers/${uids.driver4}`).set({
+    uid: uids.driver4,
+    displayName: applicant.displayName,
+    firstName: applicant.displayName.split(' ')[0],
+    phone: applicant.phone,
+    verificationPath: 'passport_permit',
+    permitType: 'other',
+    verification: { status: 'not_started', provider: null, reference: null, checkedAt: null },
+    approval: 'applied',
+    approvalNote: null,
+    availability: 'offline',
+    vehicle: { type: 'motorbike', registration: 'LW 77 AP GP' },
+    operatingSuburbIds: ['Northmead', 'Benoni Central'].map(slug),
+    activeOrderId: null,
+    application: {
+      email: applicant.email,
+      dateOfBirth: '1999-06-14',
+      documentType: 'zep',
+      documentExpiry: '2027-05-28',
+      licenceCode: 'A1',
+      licenceExpiry: '2029-03-31',
+      consentVersion: '2026-12-11',
+      consentedAt: now,
+      submittedAt: now,
+    },
+    createdAt: now,
+    updatedAt: now,
+  })
+  console.log('✔ 1 driver application waiting for approval (driver4@)')
 
   await seedOrders(uids.customer!, uids.driver!)
   console.log('✔ 8 orders (one in every status)')

@@ -135,13 +135,21 @@ export function onlineControl(driver: Pick<Driver, 'availability'>, hasJob: bool
 
 /**
  * What to show a driver who can't take jobs yet. `null` = approved, show the job screen.
- * Onboarding (applying in the app) is a later step of §10.2.
+ * `action` is the button under the message: start the application, or change it
+ * while K&K hasn't decided yet (spec §10.2 step 2).
  */
-export function approvalGate(driver: Pick<Driver, 'approval' | 'approvalNote'> | null): { title: string; body: string } | null {
+export interface ApprovalGate {
+  title: string
+  body: string
+  action: 'apply' | 'edit' | null
+}
+
+export function approvalGate(driver: Pick<Driver, 'approval' | 'approvalNote'> | null): ApprovalGate | null {
   if (!driver) {
     return {
-      title: 'Your application isn’t in yet',
-      body: 'Applying to drive is coming to the app soon. Once K&K approves you, your jobs appear here.',
+      title: 'Apply to drive with K&K',
+      body: 'Tell us about yourself, your vehicle and where you’d like to deliver. It takes about 3 minutes.',
+      action: 'apply',
     }
   }
   switch (driver.approval) {
@@ -151,17 +159,20 @@ export function approvalGate(driver: Pick<Driver, 'approval' | 'approvalNote'> |
     case 'in_review':
       return {
         title: 'Application received',
-        body: 'We’re checking your documents. You can start taking jobs as soon as you’re approved.',
+        body: 'Thanks! We’ll contact you to check your documents in person or on a video call. You can start taking jobs as soon as you’re approved.',
+        action: 'edit',
       }
     case 'rejected':
       return {
         title: 'Application not approved',
         body: driver.approvalNote ? `Reason: ${driver.approvalNote}` : 'Contact K&K support if you’d like to know more.',
+        action: null,
       }
     case 'suspended':
       return {
         title: 'Your account is paused',
         body: 'You can’t take jobs right now. Contact K&K support to sort it out.',
+        action: null,
       }
   }
 }
