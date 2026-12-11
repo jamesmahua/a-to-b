@@ -12,6 +12,7 @@ import {
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing'
 import {
+  addDoc,
   doc,
   getDoc,
   getDocs,
@@ -570,3 +571,60 @@ describe('config', () => {
     await assertSucceeds(updateDoc(doc(as('admin'), 'config/pricing'), { markupBps: 1000 }))
   })
 })
+
+// ── Branding kit requests ──────────────────────────────────────────────────
+
+describe('brandingRequests', () => {
+  const request = (extra: Record<string, unknown> = {}) => ({
+    storeId: 'store1',
+    storeName: 'Spaza One',
+    requestedByUid: 'storeAdmin',
+    item: 'window_poster',
+    quantity: 5,
+    note: null,
+    status: 'requested',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    ...extra,
+  })
+
+  it('lets a store admin request branding for their own store', async () => {
+    await assertSucceeds(addDoc(collection(as('storeAdmin'), 'brandingRequests'), request({ note: 'Two windows' })))
+  })
+
+  it('refuses requests for another store, by another role, or with bad values', async () => {
+    const col = (who: string) => collection(as(who), 'brandingRequests')
+    await assertFails(addDoc(col('otherStoreAdmin'), request({ requestedByUid: 'otherStoreAdmin' })))
+    await assertFails(addDoc(col('customer'), request({ requestedByUid: 'customer' })))
+    await assertFails(addDoc(col('storeAdmin'), request({ requestedByUid: 'someoneElse' })))
+    await assertFails(addDoc(col('storeAdmin'), request({ item: 'billboard' })))
+    await assertFails(addDoc(col('storeAdmin'), request({ quantity: 0 })))
+    await assertFails(addDoc(col('storeAdmin'), request({ quantity: 501 })))
+    await assertFails(addDoc(col('storeAdmin'), request({ status: 'delivered' })))
+    await assertFails(addDoc(col('storeAdmin'), request({ note: 'x'.repeat(501) })))
+    await assertFails(addDoc(col('storeAdmin'), request({ priceCents: 100 })))
+  })
+
+  it('shows requests only to their store and super admin', async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, 'brandingRequests/r1'), { ...request(), createdAt: now, updatedAt: now })
+    })
+    await assertSucceeds(getDoc(doc(as('storeAdmin'), 'brandingRequests/r1')))
+    await assertSucceeds(getDoc(doc(as('admin'), 'brandingRequests/r1')))
+    await assertFails(getDoc(doc(as('otherStoreAdmin'), 'brandingRequests/r1')))
+    await assertFails(getDoc(doc(as('customer'), 'brandingRequests/r1')))
+    await assertSucceeds(getDocs(query(collection(as('storeAdmin'), 'brandingRequests'), where('storeId', '==', 'store1'))))
+    await assertFails(getDocs(query(collection(as('otherStoreAdmin'), 'brandingRequests'), where('storeId', '==', 'store1'))))
+  })
+
+  it('lets only super admin move a request on', async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, 'brandingRequests/r1'), { ...request(), createdAt: now, updatedAt: now })
+    })
+    await assertFails(updateDoc(doc(as('storeAdmin'), 'brandingRequests/r1'), { status: 'delivered', updatedAt: serverTimestamp() }))
+    await assertSucceeds(updateDoc(doc(as('admin'), 'brandingRequests/r1'), { status: 'quoted', updatedAt: serverTimestamp() }))
+    await assertFails(updateDoc(doc(as('admin'), 'brandingRequests/r1'), { quantity: 50, updatedAt: serverTimestamp() }))
+    await assertFails(deleteDoc(doc(as('admin'), 'brandingRequests/r1')))
+  })
+})
+

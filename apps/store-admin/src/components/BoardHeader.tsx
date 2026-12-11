@@ -7,7 +7,7 @@ import { AppText, theme } from '@repo/ui'
 import { TradingStatusControl } from './TradingStatusControl'
 
 /**
- * Top of the store admin app: store name, Products link, log out, and the
+ * Top of the store admin app: store name, Products and Your brand links, log out, and the
  * Open / Paused / Closed switch (only once the store is approved, because a
  * pending store isn't visible to customers anyway).
  */
@@ -23,6 +23,11 @@ export function BoardHeader({ store }: { store: Pick<Store, 'id' | 'name' | 'app
           <Link href="/products" asChild>
             <Pressable accessibilityRole="link" style={({ pressed }) => [styles.button, pressed && { opacity: 0.7 }]}>
               <AppText variant="label">Products</AppText>
+            </Pressable>
+          </Link>
+          <Link href="/brand" asChild>
+            <Pressable accessibilityRole="link" style={({ pressed }) => [styles.button, pressed && { opacity: 0.7 }]}>
+              <AppText variant="label">Your brand</AppText>
             </Pressable>
           </Link>
           <Pressable

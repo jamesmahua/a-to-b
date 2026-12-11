@@ -16,6 +16,7 @@ import {
 import {
   COLLECTIONS,
   CONFIG_DOCS,
+  type BrandingRequest,
   type Driver,
   type Order,
   type PricingConfig,
@@ -56,6 +57,7 @@ const productConverter = converter<Product>()
 const orderConverter = converter<Order>()
 const suburbConverter = converter<Suburb>()
 const deviceConverter = converter<UserDevice>()
+const brandingRequestConverter = converter<BrandingRequest>()
 
 export const usersCol = (): CollectionReference<UserProfile> =>
   collection(getDb(), COLLECTIONS.users).withConverter(userConverter)
@@ -89,3 +91,6 @@ export const suburbsCol = (): CollectionReference<Suburb> =>
 
 export const pricingRef = (): DocumentReference<PricingConfig> =>
   doc(getDb(), COLLECTIONS.config, CONFIG_DOCS.pricing) as DocumentReference<PricingConfig>
+
+export const brandingRequestsCol = (): CollectionReference<BrandingRequest> =>
+  collection(getDb(), COLLECTIONS.brandingRequests).withConverter(brandingRequestConverter)

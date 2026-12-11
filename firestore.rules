@@ -115,6 +115,35 @@ service cloud.firestore {
       allow write: if isSuperAdmin();
     }
 
+    // ── Branding kit requests (store admin → K&K) ──────────────────────────────
+    // The store asks for posters, menus etc.; super admin follows up. Pricing
+    // happens outside the app for now, so a request carries no money.
+
+    match /brandingRequests/{requestId} {
+      function n() { return request.resource.data; }
+
+      allow read: if isSuperAdmin() || managesStore(resource.data.storeId);
+
+      allow create: if managesStore(n().storeId)
+        && n().keys().hasOnly(['storeId', 'storeName', 'requestedByUid', 'item', 'quantity', 'note', 'status', 'createdAt', 'updatedAt'])
+        && n().keys().hasAll(['storeId', 'storeName', 'requestedByUid', 'item', 'quantity', 'note', 'status', 'createdAt', 'updatedAt'])
+        && n().requestedByUid == uid()
+        && isNonEmptyString(n().storeName, 120)
+        && n().item in ['window_poster', 'counter_card', 'menu', 'bag_sticker']
+        && n().quantity is int && n().quantity >= 1 && n().quantity <= 500
+        && (n().note == null || (n().note is string && n().note.size() <= 500))
+        && n().status == 'requested'
+        && n().createdAt == request.time
+        && n().updatedAt == request.time;
+
+      // Only Klick&Kolleka moves a request on (price sent, printing, delivered).
+      allow update: if isSuperAdmin()
+        && changedOnly(['status', 'updatedAt'])
+        && n().status in ['requested', 'quoted', 'in_print', 'delivered', 'cancelled'];
+
+      allow delete: if false;
+    }
+
     // ── Stores ────────────────────────────────────────────────────────────────
 
     match /stores/{storeId} {

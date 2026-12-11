@@ -38,6 +38,7 @@ export const COLLECTIONS = {
   drivers: 'drivers',
   suburbs: 'suburbs',
   config: 'config',
+  brandingRequests: 'brandingRequests',
 } as const
 
 /** Document ids inside the `config` collection. */

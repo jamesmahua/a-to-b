@@ -13,6 +13,7 @@
  *   drivers/{uid}                     Driver
  *   suburbs/{suburbId}                Suburb
  *   config/pricing                    PricingConfig
+ *   brandingRequests/{requestId}      BrandingRequest
  */
 export * from './common'
 export * from './roles'
@@ -24,3 +25,4 @@ export * from './pricing'
 export * from './order'
 export * from './driver'
 export * from './time'
+export * from './branding'
