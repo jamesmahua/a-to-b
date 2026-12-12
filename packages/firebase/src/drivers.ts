@@ -1,9 +1,18 @@
 /**
- * Reading and updating drivers. Approving drivers (super admin step 2) will live here too.
+ * Reading and updating drivers, and super admin's manual document check and
+ * decision (spec §10.5 step 2).
  */
-import { limit, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where, type Unsubscribe } from 'firebase/firestore'
+import { limit, onSnapshot, query, runTransaction, serverTimestamp, setDoc, updateDoc, where, type Unsubscribe } from 'firebase/firestore'
 import {
   DRIVER_APPLICATION_CONSENT_VERSION,
+  DRIVER_REJECT_REASON_TEXT,
+  approvalBlockers,
+  emptyChecks,
+  saToday,
+  type CheckMethod,
+  type DriverCheckItem,
+  type DriverChecks,
+  type DriverRejectReason,
   type Driver,
   type DriverApplication,
   type LicenceCode,
@@ -12,6 +21,7 @@ import {
   type VehicleType,
   type VerificationPath,
 } from '@repo/types'
+import { getDb } from './app'
 import { driverRef, driversCol } from './refs'
 
 /**
@@ -147,3 +157,130 @@ export const watchDriverApplications = (
     (snap) => onData(snap.docs.map((d) => d.data())),
     (err) => onError?.(err),
   )
+
+// ── Manual document check and decision (super admin, spec §10.5 step 2) ───────
+
+/** The super admin doing the check, recorded on each step. */
+export interface Checker {
+  uid: string
+  name: string
+}
+
+export type DriverReviewProblem = 'not_found' | 'not_waiting' | 'not_checking' | 'already_decided' | 'not_ready'
+
+export class DriverReviewError extends Error {
+  constructor(
+    readonly problem: DriverReviewProblem,
+    message: string,
+    /** For `not_ready`: what's still missing, in plain language. */
+    readonly blockers: string[] = [],
+  ) {
+    super(message)
+    this.name = 'DriverReviewError'
+  }
+}
+
+/**
+ * Every review step re-reads the driver inside a transaction, so two admins
+ * can't both decide, and a check can't go on after someone else decided.
+ */
+async function reviewTransaction(
+  uid: string,
+  run: (driver: Driver) => Record<string, unknown>,
+): Promise<void> {
+  await runTransaction(getDb(), async (tx) => {
+    const snap = await tx.get(driverRef(uid))
+    if (!snap.exists()) throw new DriverReviewError('not_found', 'This application no longer exists.')
+    tx.update(driverRef(uid), { ...run(snap.data()), updatedAt: serverTimestamp() })
+  })
+}
+
+const decided = (d: Driver) => d.approval !== 'applied' && d.approval !== 'in_review'
+
+/** Start check: `applied` → `in_review`, with a blank checklist. */
+export const startDriverCheck = (uid: string, by: Checker, method: CheckMethod): Promise<void> =>
+  reviewTransaction(uid, (d) => {
+    if (decided(d)) throw new DriverReviewError('already_decided', 'This application has already been decided.')
+    if (d.approval !== 'applied') throw new DriverReviewError('not_waiting', 'Someone has already started checking this application.')
+    const checks: DriverChecks = {
+      method,
+      startedBy: by.uid,
+      startedByName: by.name,
+      startedAt: serverTimestamp() as unknown as DriverChecks['startedAt'],
+      items: emptyChecks(),
+      decidedBy: null,
+      decidedByName: null,
+      decidedAt: null,
+      rejectReason: null,
+    }
+    return { approval: 'in_review', checks }
+  })
+
+/** Change how the documents were seen (in person / video call) during a check. */
+export const setDriverCheckMethod = (uid: string, method: CheckMethod): Promise<void> =>
+  reviewTransaction(uid, (d) => {
+    if (d.approval !== 'in_review') throw new DriverReviewError('not_checking', 'This application isn’t being checked.')
+    return { 'checks.method': method }
+  })
+
+/**
+ * Tick (or untick, with `ticked: false`) one checklist item. `expiry` is the date
+ * printed on the real document (YYYY-MM-DD), for items that have one.
+ */
+export const setDriverCheckItem = (
+  uid: string,
+  item: DriverCheckItem,
+  ticked: boolean,
+  by: Checker,
+  expiry: string | null = null,
+): Promise<void> =>
+  reviewTransaction(uid, (d) => {
+    if (d.approval !== 'in_review') throw new DriverReviewError('not_checking', 'This application isn’t being checked.')
+    return {
+      [`checks.items.${item}`]: ticked ? { by: by.uid, byName: by.name, at: serverTimestamp(), expiry } : null,
+    }
+  })
+
+/**
+ * Approve: every item for their vehicle ticked since their last edit, no
+ * confirmed expiry date in the past. Records a passed, manual verification.
+ */
+export const approveDriver = (uid: string, by: Checker, now = new Date()): Promise<void> =>
+  reviewTransaction(uid, (d) => {
+    if (decided(d)) throw new DriverReviewError('already_decided', 'This application has already been decided.')
+    const blockers = approvalBlockers(d, saToday(now))
+    if (blockers.length > 0) throw new DriverReviewError('not_ready', 'The check isn’t finished yet.', blockers)
+    return {
+      approval: 'approved',
+      approvalNote: null,
+      verification: { status: 'passed', provider: 'manual', reference: null, checkedAt: serverTimestamp() },
+      'checks.decidedBy': by.uid,
+      'checks.decidedByName': by.name,
+      'checks.decidedAt': serverTimestamp(),
+      'checks.rejectReason': null,
+    }
+  })
+
+/**
+ * Reject with a reason. The driver sees the reason's fixed sentence as
+ * `approvalNote`. Allowed from Waiting or Checking (e.g. couldn't reach them).
+ */
+export const rejectDriver = (uid: string, by: Checker, reason: DriverRejectReason): Promise<void> =>
+  reviewTransaction(uid, (d) => {
+    if (decided(d)) throw new DriverReviewError('already_decided', 'This application has already been decided.')
+    const decision = {
+      decidedBy: by.uid,
+      decidedByName: by.name,
+      decidedAt: serverTimestamp(),
+      rejectReason: reason,
+    }
+    return {
+      approval: 'rejected',
+      approvalNote: DRIVER_REJECT_REASON_TEXT[reason],
+      // Rejected without a check (e.g. never reachable): keep a record of who decided.
+      checks: d.checks
+        ? { ...d.checks, ...decision }
+        : { method: null, startedBy: null, startedByName: null, startedAt: null, items: emptyChecks(), ...decision },
+    }
+  })
+

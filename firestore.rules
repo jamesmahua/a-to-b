@@ -200,13 +200,18 @@ service cloud.firestore {
         && request.resource.data.approval == 'applied'
         && request.resource.data.verification.status == 'not_started'
         && request.resource.data.availability == 'offline'
-        && request.resource.data.activeOrderId == null;
+        && request.resource.data.activeOrderId == null
+        // K&K's check record and decision note are written by super admin only.
+        && request.resource.data.get('approvalNote', null) == null
+        && request.resource.data.get('checks', null) == null;
 
       // Before approval: edit the application. After approval: go online/offline,
       // and clear your active order once it's done.
-      // Never: approve yourself, pass your own ID check or pick your own order.
+      // Never: approve yourself, pass your own ID check, tick your own document
+      // check, write your own decision note or pick your own order.
       allow update: if signedIn() && uid() == driverId
         && unchanged('approval') && unchanged('verification') && unchanged('uid')
+        && unchanged('approvalNote') && unchanged('checks')
         && (unchanged('activeOrderId') || request.resource.data.activeOrderId == null)
         && (resource.data.approval in ['applied', 'in_review']
             || (resource.data.approval == 'approved'

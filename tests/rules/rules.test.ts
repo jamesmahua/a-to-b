@@ -513,6 +513,54 @@ describe('drivers', () => {
     await assertFails(getDocs(waiting(as('driver'))))
   })
 
+  // Super admin's manual document check (spec §10.5 step 2): drivers can't fake it.
+  const checks = {
+    method: 'video_call',
+    startedBy: 'admin',
+    startedByName: 'Admin',
+    startedAt: now,
+    items: { identity: { by: 'admin', byName: 'Admin', at: now, expiry: null }, rightToWork: null, licence: null, licenceDisc: null },
+    decidedBy: null,
+    decidedByName: null,
+    decidedAt: null,
+    rejectReason: null,
+  }
+
+  it('blocks a driver applying with a check record or decision note already filled in', async () => {
+    await assertFails(setDoc(doc(as('driver'), 'drivers/driver'), driverDoc({ application, checks })))
+    await assertFails(setDoc(doc(as('driver'), 'drivers/driver'), driverDoc({ application, approvalNote: 'Approved by me' })))
+  })
+
+  it('blocks a driver ticking their own check or writing their own decision note', async () => {
+    await seed(async (db) => setDoc(doc(db, 'drivers/driver'), driverDoc({ application, approval: 'in_review', checks })))
+    const db = as('driver')
+    await assertFails(updateDoc(doc(db, 'drivers/driver'), { 'checks.items.rightToWork': { by: 'driver', byName: 'Me', at: serverTimestamp(), expiry: null } }))
+    await assertFails(updateDoc(doc(db, 'drivers/driver'), { checks: null }))
+    await assertFails(updateDoc(doc(db, 'drivers/driver'), { approvalNote: 'All good' }))
+    // …but can still correct the application while it's being checked.
+    await assertSucceeds(updateDoc(doc(db, 'drivers/driver'), { 'application.licenceExpiry': '2030-01-31', updatedAt: serverTimestamp() }))
+  })
+
+  it('super admin starts a check, ticks items, then approves or rejects', async () => {
+    await seed(async (db) => setDoc(doc(db, 'drivers/driver'), driverDoc({ application })))
+    const db = as('admin')
+    await assertSucceeds(updateDoc(doc(db, 'drivers/driver'), { approval: 'in_review', checks, updatedAt: serverTimestamp() }))
+    await assertSucceeds(
+      updateDoc(doc(db, 'drivers/driver'), {
+        'checks.items.rightToWork': { by: 'admin', byName: 'Admin', at: serverTimestamp(), expiry: '2027-05-28' },
+      }),
+    )
+    await assertSucceeds(
+      updateDoc(doc(db, 'drivers/driver'), {
+        approval: 'rejected',
+        approvalNote: 'We couldn’t reach you to check your documents.',
+        'checks.rejectReason': 'unreachable',
+        'checks.decidedBy': 'admin',
+        'checks.decidedAt': serverTimestamp(),
+      }),
+    )
+  })
+
   it('blocks a driver approving or verifying themselves', async () => {
     await seed(async (db) => setDoc(doc(db, 'drivers/driver'), driverDoc()))
     await assertFails(updateDoc(doc(as('driver'), 'drivers/driver'), { approval: 'approved' }))

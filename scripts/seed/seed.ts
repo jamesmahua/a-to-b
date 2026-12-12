@@ -70,6 +70,7 @@ const ACCOUNTS: Account[] = [
   { key: 'driver2', role: 'driver', email: 'driver2@demo.kandk.co.za', displayName: 'Thandi Driver', phone: '0820000006', suburb: 'Northmead', storeId: null },
   { key: 'driver3', role: 'driver', email: 'driver3@demo.kandk.co.za', displayName: 'Kagiso Driver', phone: '0820000007', suburb: 'Wattville', storeId: null },
   { key: 'driver4', role: 'driver', email: 'driver4@demo.kandk.co.za', displayName: 'Lindiwe Applicant', phone: '0820000008', suburb: 'Northmead', storeId: null },
+  { key: 'driver5', role: 'driver', email: 'driver5@demo.kandk.co.za', displayName: 'Sello Applicant', phone: '0820000009', suburb: 'Benoni Central', storeId: null },
   {
     key: 'superAdmin',
     role: 'super_admin',
@@ -308,7 +309,51 @@ async function main() {
     createdAt: now,
     updatedAt: now,
   })
-  console.log('✔ 1 driver application waiting for approval (driver4@)')
+  // A second application already being checked (super admin step 2): video call
+  // started, identity and right to work ticked, licence and disc still to do.
+  const checking = ACCOUNTS.find((x) => x.key === 'driver5')!
+  const admin = ACCOUNTS.find((x) => x.key === 'superAdmin')!
+  const tick = (expiry: string | null) => ({ by: uids.superAdmin, byName: admin.displayName.split(' ')[0], at: minutesAgo(20), expiry })
+  await db.doc(`drivers/${uids.driver5}`).set({
+    uid: uids.driver5,
+    displayName: checking.displayName,
+    firstName: checking.displayName.split(' ')[0],
+    phone: checking.phone,
+    verificationPath: 'sa_id',
+    permitType: null,
+    verification: { status: 'not_started', provider: null, reference: null, checkedAt: null },
+    approval: 'in_review',
+    approvalNote: null,
+    availability: 'offline',
+    vehicle: { type: 'car', registration: 'SM 12 BB GP' },
+    operatingSuburbIds: ['Benoni Central', 'Rynfield'].map(slug),
+    activeOrderId: null,
+    application: {
+      email: checking.email,
+      dateOfBirth: '1994-09-02',
+      documentType: 'sa_id',
+      documentExpiry: null,
+      licenceCode: 'B',
+      licenceExpiry: new Date(Date.now() + 20 * 86_400_000).toISOString().slice(0, 10), // 20 days away: shows the "expires soon" tag
+      consentVersion: '2026-12-11',
+      consentedAt: minutesAgo(60 * 24),
+      submittedAt: minutesAgo(60 * 24),
+    },
+    checks: {
+      method: 'video_call',
+      startedBy: uids.superAdmin,
+      startedByName: admin.displayName.split(' ')[0],
+      startedAt: minutesAgo(30),
+      items: { identity: tick(null), rightToWork: tick(null), licence: null, licenceDisc: null },
+      decidedBy: null,
+      decidedByName: null,
+      decidedAt: null,
+      rejectReason: null,
+    },
+    createdAt: minutesAgo(60 * 24),
+    updatedAt: minutesAgo(20),
+  })
+  console.log('✔ 2 driver applications: driver4@ waiting, driver5@ being checked')
 
   await seedOrders(uids.customer!, uids.driver!)
   console.log('✔ 8 orders (one in every status)')
