@@ -11,7 +11,7 @@ import { useNow, useSuburbNames } from '../../../lib/hooks'
 
 const EMPTY_TEXT: Record<DriverTab, string> = {
   waiting: 'No new applications. They appear here by themselves when someone applies at /driver/apply.',
-  checking: 'Nobody is being checked right now. Open a waiting application to start a check.',
+  checking: 'Nobody is being checked right now. Tap Check → on a waiting application to start one.',
   approved: 'No approved drivers yet.',
 }
 
@@ -72,7 +72,14 @@ export default function DriversScreen() {
         ) : null}
 
         {list.map((driver) => (
-          <DriverCard key={driver.uid} driver={driver} today={today} now={now} suburbName={suburbName} />
+          <DriverCard
+            key={driver.uid}
+            driver={driver}
+            today={today}
+            now={now}
+            suburbName={suburbName}
+            openHref={`/drivers/${driver.uid}`}
+          />
         ))}
       </Screen>
     </View>

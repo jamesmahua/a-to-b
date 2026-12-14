@@ -4,9 +4,14 @@
  */
 import {
   LICENCE_CODE_LABELS,
+  NON_EXPIRING_DOCUMENTS,
   RIGHT_TO_WORK_LABELS,
+  checkItemsFor,
   daysUntil,
+  isTickCurrent,
   type Driver,
+  type DriverCheckItem,
+  type DriverCheckTick,
   type TimestampLike,
 } from '@repo/types'
 
@@ -167,4 +172,103 @@ export function sentAgo(ts: TimestampLike | null | undefined, now: Date): string
   const days = Math.floor((now.getTime() - ts.toDate().getTime()) / 86_400_000)
   if (days <= 0) return 'Sent today'
   return days === 1 ? 'Sent yesterday' : `Sent ${days} days ago`
+}
+
+// ── The checklist on the detail screen (step 2.4) ─────────────────────────────
+
+/** Reads "28/05/2027", "28-05-2027" or "2027-05-28"; null if it isn't a real date. */
+export function parseDate(text: string): string | null {
+  const t = text.trim()
+  let y: number, m: number, d: number
+  let match = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t)
+  if (match) [y, m, d] = [Number(match[1]), Number(match[2]), Number(match[3])]
+  else {
+    match = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(t)
+    if (!match) return null
+    ;[d, m, y] = [Number(match[1]), Number(match[2]), Number(match[3])]
+  }
+  const date = new Date(Date.UTC(y, m - 1, d))
+  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) return null
+  return date.toISOString().slice(0, 10)
+}
+
+/** "28/05/2027": how dates are pre-filled in the expiry box, the same form parseDate() reads. */
+export function toInputDate(date: string): string {
+  const [y, m, d] = date.split('-')
+  return `${d}/${m}/${y}`
+}
+
+export type ChecklistState = 'todo' | 'done' | 'stale'
+
+export interface ChecklistRow {
+  item: DriverCheckItem
+  state: ChecklistState
+  tick: DriverCheckTick | null
+  /** Whether an expiry date must be confirmed to tick this item. */
+  needsExpiry: boolean
+  /** What to pre-fill: the date already confirmed, else the one the driver typed. */
+  suggestedExpiry: string | null
+}
+
+/**
+ * The rows for this driver's vehicle. A tick made before the driver's last edit
+ * is `stale`: it still shows who ticked it, but needs checking again.
+ */
+export function checklistRows(driver: Pick<Driver, 'vehicle' | 'application' | 'checks'>): ChecklistRow[] {
+  const app = driver.application
+  return checkItemsFor(driver.vehicle.type).map((item) => {
+    const tick = driver.checks?.items[item] ?? null
+    const state: ChecklistState = !tick ? 'todo' : isTickCurrent(tick, app?.submittedAt) ? 'done' : 'stale'
+    const needsExpiry =
+      item === 'rightToWork' ? !!app && !NON_EXPIRING_DOCUMENTS.includes(app.documentType) : item !== 'identity'
+    const typed = item === 'rightToWork' ? app?.documentExpiry : item === 'licence' ? app?.licenceExpiry : null
+    return { item, state, tick, needsExpiry, suggestedExpiry: tick?.expiry ?? typed ?? null }
+  })
+}
+
+/**
+ * Checks the expiry typed while ticking. Returns the date (YYYY-MM-DD) or a
+ * plain-language problem. An expired document can't be ticked: reject instead.
+ */
+export function validateExpiry(text: string, today: string): { date: string } | { error: string } {
+  if (!text.trim()) return { error: 'Type the expiry date printed on the document.' }
+  const date = parseDate(text)
+  if (!date) return { error: 'Use a date like 28/05/2027.' }
+  if (daysUntil(date, today) < 0) return { error: 'This document has expired, so it can’t be ticked. Reject the application instead.' }
+  return { date }
+}
+
+/**
+ * Turns a failed review step into plain language. `DriverReviewError` comes
+ * from the review actions in @repo/firebase when something changed first.
+ */
+export function reviewError(error: unknown): string {
+  const e = error as { problem?: string; code?: string; blockers?: string[] } | null
+  switch (e?.problem) {
+    case 'not_found':
+      return 'This application no longer exists.'
+    case 'already_decided':
+      return 'Someone has already approved or rejected this application. The screen now shows their decision.'
+    case 'not_waiting':
+      return 'Someone else has just started checking this application.'
+    case 'not_checking':
+      return 'This application isn’t being checked any more. The screen now shows where it stands.'
+    case 'not_ready':
+      return `Not quite ready: ${(e.blockers ?? []).join(' ')}`
+  }
+  if (e?.code === 'unavailable' || e?.code === 'failed-precondition') {
+    return 'No connection right now. This needs to be online, so check your data or Wi-Fi and try again.'
+  }
+  if (e?.code === 'permission-denied') return 'Only super admins can do this. Try logging out and in again.'
+  return 'That didn’t save. Please try again.'
+}
+
+/** "14 Dec, 10:12" in SA time, for who-ticked-what lines. */
+export function formatWhen(ts: TimestampLike | null | undefined): string {
+  if (!ts) return 'just now'
+  const sa = new Date(ts.toDate().getTime() + 2 * 3_600_000)
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+  const hh = String(sa.getUTCHours()).padStart(2, '0')
+  const mm = String(sa.getUTCMinutes()).padStart(2, '0')
+  return `${sa.getUTCDate()} ${months[sa.getUTCMonth()]}, ${hh}:${mm}`
 }

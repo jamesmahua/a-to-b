@@ -31,7 +31,7 @@ export function ArrivalToast() {
         <AppText style={styles.text} numberOfLines={2}>
           {arrivalMessage(arrivals)}
         </AppText>
-        <Link href="/drivers" asChild>
+        <Link href={arrivals.length === 1 ? `/drivers/${arrivals[0]!.uid}` : '/drivers'} asChild>
           <Pressable accessibilityRole="link" onPress={dismissArrivals} style={styles.action}>
             <AppText variant="label" style={styles.actionText}>
               View

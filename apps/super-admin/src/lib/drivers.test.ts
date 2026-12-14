@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { emptyChecks, type Driver, type TimestampLike } from '@repo/types'
 import {
+  checklistRows,
+  parseDate,
+  toInputDate,
+  validateExpiry,
   ageOn,
   callHref,
   displayPhone,
@@ -122,5 +126,54 @@ describe('card details', () => {
     expect(sentAgo(ts('2026-12-14T07:00:00Z'), now)).toBe('Sent today')
     expect(sentAgo(ts('2026-12-13T08:00:00Z'), now)).toBe('Sent yesterday')
     expect(sentAgo(ts('2026-12-10T08:00:00Z'), now)).toBe('Sent 4 days ago')
+  })
+})
+
+describe('checklist', () => {
+  const tick = (at: string, expiry: string | null = null) => ({ by: 'a', byName: 'A', at: ts(at), expiry })
+
+  it('reads dates the way people type them', () => {
+    expect(parseDate('28/05/2027')).toBe('2027-05-28')
+    expect(parseDate('2027-05-28')).toBe('2027-05-28')
+    expect(parseDate('31/02/2027')).toBeNull()
+    expect(parseDate('next year')).toBeNull()
+  })
+
+  it('pre-fills dates in a form it can read back', () => {
+    expect(toInputDate('2027-01-03')).toBe('03/01/2027')
+    expect(parseDate(toInputDate('2027-01-03'))).toBe('2027-01-03')
+  })
+
+  it('refuses an empty, unreadable or past expiry date', () => {
+    expect(validateExpiry('', TODAY)).toEqual({ error: 'Type the expiry date printed on the document.' })
+    expect(validateExpiry('soon', TODAY)).toEqual({ error: 'Use a date like 28/05/2027.' })
+    expect('error' in validateExpiry('01/12/2026', TODAY)).toBe(true)
+    expect(validateExpiry('28/05/2027', TODAY)).toEqual({ date: '2027-05-28' })
+  })
+
+  it('pre-fills typed dates, asks for the disc date, skips SA ID expiry', () => {
+    const rows = checklistRows({ vehicle: { type: 'car', registration: 'X' }, application: app(), checks: null })
+    expect(rows.map((r) => [r.item, r.needsExpiry, r.suggestedExpiry])).toEqual([
+      ['identity', false, null],
+      ['rightToWork', false, null], // SA ID doesn't expire
+      ['licence', true, '2029-03-31'],
+      ['licenceDisc', true, null],
+    ])
+  })
+
+  it('marks ticks made before the driver’s last edit as stale', () => {
+    const checks = {
+      method: 'in_person' as const,
+      startedBy: 'a',
+      startedByName: 'A',
+      startedAt: null,
+      items: { ...emptyChecks(), identity: tick('2026-12-09T08:00:00Z'), rightToWork: tick('2026-12-12T08:00:00Z') },
+      decidedBy: null,
+      decidedByName: null,
+      decidedAt: null,
+      rejectReason: null,
+    }
+    const rows = checklistRows({ vehicle: { type: 'bicycle', registration: null }, application: app(), checks }) // edited 10 Dec
+    expect(rows.map((r) => r.state)).toEqual(['stale', 'done'])
   })
 })

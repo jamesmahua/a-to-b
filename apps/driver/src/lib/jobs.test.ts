@@ -3,6 +3,7 @@ import type { Address, Driver, Order } from '@repo/types'
 import {
   addressText,
   approvalGate,
+  welcomeMessage,
   driverActionError,
   endedJobNotice,
   itemCountText,
@@ -113,6 +114,25 @@ describe('approval gate', () => {
     expect(approvalGate(d('in_review'))?.title).toBe('Application received')
     expect(approvalGate(d('rejected', 'Licence expired'))?.body).toContain('Licence expired')
     expect(approvalGate(d('suspended'))?.title).toContain('paused')
+  })
+})
+
+describe('welcome message', () => {
+  const now = new Date('2026-12-14T10:00:00Z')
+  const when = (iso: string | null) => (iso ? { toDate: () => new Date(iso), seconds: 0, nanoseconds: 0 } : null)
+  const d = (over: Record<string, unknown> = {}) =>
+    ({ approval: 'approved', availability: 'offline', activeOrderId: null, checks: { decidedBy: 'admin', decidedAt: when('2026-12-13T10:00:00Z') }, ...over }) as Parameters<typeof welcomeMessage>[0]
+
+  it('welcomes a driver approved this week who hasn’t gone online yet', () => {
+    expect(welcomeMessage(d(), now)).toMatch(/approved/)
+    expect(welcomeMessage(d({ checks: { decidedBy: 'admin', decidedAt: null } }), now)).toMatch(/approved/)
+  })
+
+  it('stays quiet once online, after a week, or for drivers approved before the check existed', () => {
+    expect(welcomeMessage(d({ availability: 'available' }), now)).toBeNull()
+    expect(welcomeMessage(d({ checks: { decidedBy: 'admin', decidedAt: when('2026-12-01T10:00:00Z') } }), now)).toBeNull()
+    expect(welcomeMessage(d({ checks: null }), now)).toBeNull()
+    expect(welcomeMessage(d({ approval: 'in_review' }), now)).toBeNull()
   })
 })
 

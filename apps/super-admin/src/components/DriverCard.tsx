@@ -1,4 +1,5 @@
 import { Linking, Pressable, StyleSheet, View } from 'react-native'
+import { Link } from 'expo-router'
 import {
   CHECK_METHOD_LABELS,
   checkItemsFor,
@@ -39,14 +40,16 @@ export interface DriverCardProps {
   today: string
   now: Date
   suburbName: (id: string) => string
+  /** Show an "Open" link to the application and checklist (list screen only). */
+  openHref?: string
 }
 
 /**
  * One driver in the Drivers section: who they are, their documents and
  * vehicle as they applied, warning tags, and Call / WhatsApp to book the check.
- * Opening the full application and checklist comes with step 2.4.
+ * On the list it links to the full application and checklist (drivers/[uid]).
  */
-export function DriverCard({ driver, today, now, suburbName }: DriverCardProps) {
+export function DriverCard({ driver, today, now, suburbName, openHref }: DriverCardProps) {
   const app = driver.application
   const tags = warningTags(driver, today)
   const call = callHref(driver.phone)
@@ -64,6 +67,14 @@ export function DriverCard({ driver, today, now, suburbName }: DriverCardProps) 
           </AppText>
           <AppText variant="small">{statusLine(driver, now)}</AppText>
         </View>
+        {openHref ? (
+          <Link href={openHref} asChild>
+            {/* One plain style object: Link asChild drops function styles and refuses arrays. */}
+            <Pressable accessibilityRole="link" accessibilityLabel={`Open ${driver.displayName}`} style={styles.open}>
+              <AppText variant="label">{driver.approval === 'applied' || driver.approval === 'in_review' ? 'Check →' : 'Open →'}</AppText>
+            </Pressable>
+          </Link>
+        ) : null}
       </View>
 
       {tags.length > 0 ? (
@@ -141,6 +152,13 @@ function ContactButton({ label, onPress }: { label: string; onPress: () => void 
 
 const styles = StyleSheet.create({
   topRow: { flexDirection: 'row', alignItems: 'flex-start', gap: theme.space[2] },
+  open: {
+    minHeight: theme.touch,
+    justifyContent: 'center',
+    paddingHorizontal: theme.space[4],
+    borderRadius: theme.radius.full,
+    backgroundColor: theme.color.brandPrimary,
+  },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.space[2] },
   detail: { flexDirection: 'row', gap: theme.space[3] },
   detailLabel: { width: 96, paddingTop: 2 },

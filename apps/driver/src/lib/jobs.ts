@@ -177,6 +177,25 @@ export function approvalGate(driver: Pick<Driver, 'approval' | 'approvalNote'> |
   }
 }
 
+/** How long the "You're approved" message stays, unless they go online first. */
+export const WELCOME_DAYS = 7
+
+/**
+ * The moment the decision lands (spec §10.5 step 2): "You're approved" while it's
+ * news, i.e. approved by K&K in the last week and not yet gone online. Push and
+ * email for this come later with Cloud Functions (spec §9.4).
+ */
+export function welcomeMessage(
+  driver: Pick<Driver, 'approval' | 'availability' | 'activeOrderId' | 'checks'> | null,
+  now: Date,
+): string | null {
+  if (!driver || driver.approval !== 'approved' || !driver.checks?.decidedBy) return null
+  if (driver.availability !== 'offline' || driver.activeOrderId) return null
+  const decided = driver.checks.decidedAt?.toDate() ?? now // null = just saved, still waiting for server time
+  if (now.getTime() - decided.getTime() > WELCOME_DAYS * 86_400_000) return null
+  return 'You’re approved 🎉 Welcome to Klick&Kolleka! Go online below to start getting delivery jobs.'
+}
+
 // ── Addresses, items, errors ──────────────────────────────────────────────────
 
 /** "12 Main Rd, Flat 3, Benoni Central" */

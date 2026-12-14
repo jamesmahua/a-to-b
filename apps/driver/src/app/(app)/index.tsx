@@ -10,6 +10,7 @@ import { OnlineCard } from '../../components/OnlineCard'
 import { useMyDriver, useMyOrders } from '../../lib/hooks'
 import {
   approvalGate,
+  welcomeMessage,
   driverActionError,
   endedJobNotice,
   itemCountText,
@@ -122,6 +123,7 @@ export default function DriverHome() {
   const name = driver?.displayName ?? profile?.displayName ?? 'Driver'
   const loadError = driverError ?? ordersError
   const gate = driver === undefined ? null : approvalGate(driver)
+  const welcome = driver ? welcomeMessage(driver, new Date()) : null
   const summary = job ? `On a job · ${job.code}` : control ? (control.online ? 'Online' : 'Offline') : undefined
 
   return (
@@ -146,6 +148,7 @@ export default function DriverHome() {
         {driver && !gate ? (
           <Stack gap={5}>
             {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
+            {!notice && !job && welcome ? <Notice tone="success">{welcome}</Notice> : null}
 
             {control ? <OnlineCard control={control} busy={toggling} error={toggleError} onToggle={toggleOnline} /> : null}
 
