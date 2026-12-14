@@ -25,7 +25,9 @@ export function SectionNav() {
               accessibilityRole="tab"
               accessibilityState={{ selected: active }}
               accessibilityLabel={count > 0 ? `${section.label}, ${count} waiting` : section.label}
-              style={({ pressed }) => [styles.tab, active && styles.active, pressed && { opacity: 0.7 }]}
+              // A plain style, not ({ pressed }) => …: in the browser, Link asChild drops
+              // function styles, which left the tabs with no layout at all.
+              style={[styles.tab, active && styles.active]}
             >
               <AppText variant="label" style={active ? styles.activeText : undefined}>
                 {section.label}
