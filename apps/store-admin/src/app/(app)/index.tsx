@@ -5,6 +5,7 @@ import type { Order, RejectReason } from '@repo/types'
 import { AppText, Button, Card, ChipTabs, Notice, Screen, theme } from '@repo/ui'
 import { BoardHeader } from '../../components/BoardHeader'
 import { RegisterStoreCard } from '../../components/RegisterStoreCard'
+import { WaitingForApproval } from '../../components/WaitingForApproval'
 import { BoardOrderCard } from '../../components/BoardOrderCard'
 import { DeclineSheet } from '../../components/DeclineSheet'
 import { BOARD_STATUSES, BOARD_TABS, boardActionError, groupByTab, tabLabel, type BoardTab } from '../../lib/board'
@@ -76,6 +77,18 @@ export default function OrdersBoard() {
   const { store } = myStore
   const list = groups[tab]
 
+  // Registered but not yet approved: show what they sent and what's next, no order tabs.
+  if (store.approval === 'pending') {
+    return (
+      <View style={{ flex: 1 }}>
+        <BoardHeader store={store} />
+        <Screen maxWidth={640}>
+          <WaitingForApproval store={store} />
+        </Screen>
+      </View>
+    )
+  }
+
   return (
     <View style={{ flex: 1 }}>
       <BoardHeader store={store} />
@@ -91,7 +104,7 @@ export default function OrdersBoard() {
         ) : null}
         {store.approval !== 'approved' ? (
           <Notice tone="info">
-            Your store is waiting for approval from Klick&Kolleka. Customers can’t see it yet.
+            Your store isn’t active on Klick&Kolleka right now, so customers can’t see it. Contact K&K support to find out more.
           </Notice>
         ) : null}
         {store.approval === 'approved' && store.tradingStatus !== 'open' ? (

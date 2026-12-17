@@ -16,7 +16,7 @@ const LINKS = [
 
 /**
  * Top of the store admin app:
- * row 1: store name, order-sound on/off, log out
+ * row 1: store name, order-sound on/off (approved stores only), log out
  * row 2: Open / Paused / Closed (once the store is approved)
  * row 3: Products · History · Your brand · Settings (scrolls sideways on narrow phones)
  */
@@ -31,16 +31,18 @@ export function BoardHeader({ store }: { store: Pick<Store, 'id' | 'name' | 'app
           <AppText variant="heading" numberOfLines={1} style={{ flex: 1 }}>
             {store.name}
           </AppText>
-          <Pressable
-            accessibilityRole="switch"
-            accessibilityState={{ checked: sound }}
-            accessibilityLabel="New-order sound"
-            onPress={() => updateAlertSettings({ sound: !sound })}
-            style={({ pressed }) => [styles.pill, sound ? styles.pillOn : styles.pillOff, pressed && { opacity: 0.8 }]}
-          >
-            <View style={[styles.dot, { backgroundColor: sound ? theme.color.success : theme.color.textMuted }]} />
-            <AppText variant="label">{sound ? 'Sound on' : 'Muted'}</AppText>
-          </Pressable>
+          {store.approval === 'approved' ? (
+            <Pressable
+              accessibilityRole="switch"
+              accessibilityState={{ checked: sound }}
+              accessibilityLabel="New-order sound"
+              onPress={() => updateAlertSettings({ sound: !sound })}
+              style={({ pressed }) => [styles.pill, sound ? styles.pillOn : styles.pillOff, pressed && { opacity: 0.8 }]}
+            >
+              <View style={[styles.dot, { backgroundColor: sound ? theme.color.success : theme.color.textMuted }]} />
+              <AppText variant="label">{sound ? 'Sound on' : 'Muted'}</AppText>
+            </Pressable>
+          ) : null}
           <Pressable
             accessibilityRole="button"
             onPress={() => signOut()}

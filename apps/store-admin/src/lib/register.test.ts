@@ -7,7 +7,9 @@ import {
   formFromStore,
   hoursSummary,
   needsTermsAcceptance,
+  formatPhone,
   normalizePhone,
+  suburbLabel,
   parseTime,
   toRegistrationInput,
   toggleDeliverySuburb,
@@ -177,5 +179,20 @@ describe('editing a pending store', () => {
     expect(needsTermsAcceptance(store)).toBe(false)
     expect(needsTermsAcceptance({ vendorTerms: null })).toBe(true)
     expect(needsTermsAcceptance({ vendorTerms: { version: '2020-01-01' } as never })).toBe(true)
+  })
+})
+
+describe('suburbLabel', () => {
+  it('turns ids into names', () => {
+    expect(suburbLabel('benoni-central')).toBe('Benoni Central')
+    expect(suburbLabel('actonville')).toBe('Actonville')
+  })
+})
+
+describe('formatPhone', () => {
+  it('spaces numbers for reading', () => {
+    expect(formatPhone('0821234567')).toBe('082 123 4567')
+    expect(formatPhone('+27821234567')).toBe('+27 82 123 4567')
+    expect(formatPhone('123')).toBe('123')
   })
 })

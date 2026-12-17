@@ -246,3 +246,18 @@ export function hoursSummary(hours: OpeningHours): string {
   }
   return parts.join(' · ')
 }
+
+/** "benoni-central" → "Benoni Central", for showing delivery suburbs without an extra read. */
+export function suburbLabel(id: string): string {
+  return id
+    .split('-')
+    .map((w) => (w ? w[0]!.toUpperCase() + w.slice(1) : w))
+    .join(' ')
+}
+
+/** "0821234567" → "082 123 4567"; "+27821234567" → "+27 82 123 4567". Anything else as is. */
+export function formatPhone(phone: string): string {
+  if (/^0\d{9}$/.test(phone)) return `${phone.slice(0, 3)} ${phone.slice(3, 6)} ${phone.slice(6)}`
+  if (/^\+27\d{9}$/.test(phone)) return `+27 ${phone.slice(3, 5)} ${phone.slice(5, 8)} ${phone.slice(8)}`
+  return phone
+}
