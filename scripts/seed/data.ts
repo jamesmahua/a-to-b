@@ -134,3 +134,20 @@ export const KOTA: SeedStore = {
     { name: 'Iron Brew 500ml', category: 'Drinks', price: 14 },
   ],
 }
+
+/**
+ * A store that registered in the app and is waiting for approval (store4@).
+ * No products: K&K adds them with the store after approval, until stores can
+ * add their own (spec §10.3).
+ */
+export const PENDING = {
+  id: 'bra-sizwes-kitchen-demo',
+  name: 'Bra Sizwe’s Kitchen',
+  vertical: 'food' as Vertical,
+  description: 'Home-style plates, kotas and fresh vetkoek. Family recipes since 2015.',
+  phone: '0110000003',
+  line1: '12 Mia St',
+  suburb: 'Actonville',
+  deliversTo: ['Actonville', 'Benoni Central', 'Wattville'],
+  hours: EVERY_DAY('09:00', '20:00', null),
+}

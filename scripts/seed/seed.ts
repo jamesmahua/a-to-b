@@ -1,5 +1,5 @@
 /**
- * Fills Firestore + Auth with demo data: seven accounts (every role, three drivers), two stores,
+ * Fills Firestore + Auth with demo data: accounts for every role (incl. store3@ and store4@ for store registration) (every role, three drivers), two stores,
  * ~37 products, suburbs, pricing, and orders in every status for the store board.
  *
  *   Local emulators (safe, free):   npm run emulators      (one terminal)
@@ -16,6 +16,8 @@ import { applicationDefault, initializeApp } from 'firebase-admin/app'
 import { getAuth } from 'firebase-admin/auth'
 import { getFirestore, Timestamp, type Firestore } from 'firebase-admin/firestore'
 import {
+  DEFAULT_STORE_CATEGORIES,
+  STORE_VENDOR_TERMS_VERSION,
   DEFAULT_PRICING,
   buildKeywords,
   calculateOrderPricing,
@@ -24,7 +26,7 @@ import {
   type OrderStatus,
   type Role,
 } from '@repo/types'
-import { LOCAL_DEMO_PASSWORD, KOTA, SPAZA, SUBURBS, cats, slug, type SeedStore } from './data'
+import { LOCAL_DEMO_PASSWORD, KOTA, PENDING, SPAZA, SUBURBS, cats, slug, type SeedStore } from './data'
 
 const real = process.argv.includes('--real')
 const projectId = real ? (process.env.FIREBASE_PROJECT_ID ?? 'a-two-b') : 'demo-kk'
@@ -66,6 +68,10 @@ const ACCOUNTS: Account[] = [
   { key: 'customer', role: 'customer', email: 'customer@demo.kandk.co.za', displayName: 'Demo Customer', phone: '0820000001', suburb: 'Northmead', storeId: null },
   { key: 'storeAdmin', role: 'store_admin', email: 'store@demo.kandk.co.za', displayName: 'Demo StoreAdmin', phone: '0820000002', suburb: 'Benoni Central', storeId: SPAZA.id },
   { key: 'kotaAdmin', role: 'store_admin', email: 'kota@demo.kandk.co.za', displayName: 'Demo KotaAdmin', phone: '0820000005', suburb: 'Wattville', storeId: KOTA.id },
+  // Store registration testing (v0.12.0): store3@ has no store yet (register one in the app);
+  // store4@ has a store waiting for approval (Edit, and super admin approvals in chat #5).
+  { key: 'store3', role: 'store_admin', email: 'store3@demo.kandk.co.za', displayName: 'Nandi NewStore', phone: '0820000010', suburb: 'Northmead', storeId: null },
+  { key: 'store4', role: 'store_admin', email: 'store4@demo.kandk.co.za', displayName: 'Sizwe PendingStore', phone: '0820000011', suburb: 'Actonville', storeId: PENDING.id },
   { key: 'driver', role: 'driver', email: 'driver@demo.kandk.co.za', displayName: 'Demo Driver', phone: '0820000003', suburb: 'Benoni Central', storeId: null },
   { key: 'driver2', role: 'driver', email: 'driver2@demo.kandk.co.za', displayName: 'Thandi Driver', phone: '0820000006', suburb: 'Northmead', storeId: null },
   { key: 'driver3', role: 'driver', email: 'driver3@demo.kandk.co.za', displayName: 'Kagiso Driver', phone: '0820000007', suburb: 'Wattville', storeId: null },
@@ -125,6 +131,7 @@ async function seedStore(s: SeedStore, ownerUid: string) {
     hours: s.hours,
     categories,
     imageUrl: null,
+    vendorTerms: null, // demo stores were set up by K&K, not registered in the app
     createdAt: now,
     updatedAt: now,
   })
@@ -152,6 +159,37 @@ async function seedStore(s: SeedStore, ownerUid: string) {
 }
 
 // ── Orders: one in every status, for the store admin board ────────────────────
+
+/**
+ * Store registration demo (v0.12.0). Re-running the seed puts both back:
+ * store3@ loses any store it registered in an earlier test; store4@'s store
+ * goes back to pending with its original details.
+ */
+async function seedRegistrationAccounts(store3Uid: string, store4Uid: string) {
+  const old = await db.collection('stores').where('ownerUid', '==', store3Uid).get()
+  for (const d of old.docs) await db.recursiveDelete(d.ref)
+
+  const categories = DEFAULT_STORE_CATEGORIES[PENDING.vertical]
+  await db.doc(`stores/${PENDING.id}`).set({
+    id: PENDING.id,
+    name: PENDING.name,
+    nameLower: PENDING.name.toLowerCase(),
+    vertical: PENDING.vertical,
+    description: PENDING.description,
+    ownerUid: store4Uid,
+    phone: PENDING.phone,
+    address: { line1: PENDING.line1, line2: null, suburbId: slug(PENDING.suburb), suburbName: PENDING.suburb },
+    deliverySuburbIds: PENDING.deliversTo.map(slug),
+    approval: 'pending',
+    tradingStatus: 'closed',
+    hours: PENDING.hours,
+    categories,
+    imageUrl: null,
+    vendorTerms: { version: STORE_VENDOR_TERMS_VERSION, acceptedAt: minutesAgo(60 * 3), acceptedByUid: store4Uid },
+    createdAt: minutesAgo(60 * 3),
+    updatedAt: minutesAgo(60 * 3),
+  })
+}
 
 async function seedOrders(customerUid: string, driverUid: string) {
   const store = SPAZA
@@ -246,6 +284,9 @@ async function main() {
   await seedStore(SPAZA, uids.storeAdmin!)
   await seedStore(KOTA, uids.kotaAdmin!)
   console.log(`✔ 2 stores, ${SPAZA.products.length + KOTA.products.length} products`)
+
+  await seedRegistrationAccounts(uids.store3!, uids.store4!)
+  console.log('✔ store registration: store3@ has no store, store4@ is waiting for approval')
 
   // Three approved drivers, so dispatch has a real choice:
   //   driver@  (Demo)   on the way with KK-4802 → busy

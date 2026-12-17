@@ -51,6 +51,16 @@ const baseUser = (uid: string, role: string, extra: Record<string, unknown> = {}
   ...extra,
 })
 
+const weekHours = {
+  mon: { open: '08:00', close: '18:00' },
+  tue: { open: '08:00', close: '18:00' },
+  wed: { open: '08:00', close: '18:00' },
+  thu: { open: '08:00', close: '18:00' },
+  fri: { open: '08:00', close: '18:00' },
+  sat: { open: '08:00', close: '18:00' },
+  sun: null,
+}
+
 const baseStore = (extra: Record<string, unknown> = {}) => ({
   id: 'store1',
   name: 'Spaza One',
@@ -66,6 +76,7 @@ const baseStore = (extra: Record<string, unknown> = {}) => ({
   hours: {},
   categories: [],
   imageUrl: null,
+  vendorTerms: null,
   createdAt: now,
   updatedAt: now,
   ...extra,
@@ -143,7 +154,19 @@ beforeEach(async () => {
     await setDoc(doc(db, 'users/admin'), baseUser('admin', 'super_admin'))
     await setDoc(doc(db, 'stores/store1'), baseStore())
     await setDoc(doc(db, 'stores/store2'), baseStore({ id: 'store2', ownerUid: 'otherStoreAdmin' }))
-    await setDoc(doc(db, 'stores/pendingStore'), baseStore({ id: 'pendingStore', approval: 'pending' }))
+    await setDoc(doc(db, 'users/pendingOwner'), baseUser('pendingOwner', 'store_admin', { storeId: 'pendingStore' }))
+    await setDoc(doc(db, 'users/newOwner'), baseUser('newOwner', 'store_admin'))
+    await setDoc(
+      doc(db, 'stores/pendingStore'),
+      baseStore({
+        id: 'pendingStore',
+        ownerUid: 'pendingOwner',
+        approval: 'pending',
+        tradingStatus: 'closed',
+        hours: weekHours,
+        vendorTerms: { version: '2026-12-17', acceptedAt: now, acceptedByUid: 'pendingOwner' },
+      }),
+    )
   })
 })
 
@@ -210,17 +233,18 @@ describe('stores', () => {
     await assertSucceeds(getDocs(q))
   })
 
-  it('lets a store admin register a store, as pending only', async () => {
-    const db = as('storeAdmin')
-    await assertSucceeds(setDoc(doc(db, 'stores/new'), baseStore({ id: 'new', approval: 'pending' })))
-    await assertFails(setDoc(doc(db, 'stores/new2'), baseStore({ id: 'new2', approval: 'approved' })))
-  })
-
   it('lets the owner pause their store but not approve it', async () => {
     const db = as('storeAdmin')
     await assertSucceeds(updateDoc(doc(db, 'stores/store1'), { tradingStatus: 'paused' }))
+    await assertSucceeds(updateDoc(doc(db, 'stores/store1'), { tradingStatus: 'open', updatedAt: serverTimestamp() }))
     await assertFails(updateDoc(doc(db, 'stores/store1'), { approval: 'suspended' }))
     await assertFails(updateDoc(doc(db, 'stores/store1'), { ownerUid: 'other' }))
+  })
+
+  it('once approved, the owner can’t change their registration details', async () => {
+    const db = as('storeAdmin')
+    await assertFails(updateDoc(doc(db, 'stores/store1'), { name: 'New name', nameLower: 'new name' }))
+    await assertFails(updateDoc(doc(db, 'stores/store1'), { deliverySuburbIds: ['benoni-central', 'boksburg'] }))
   })
 
   it('blocks other store admins from touching it', async () => {
@@ -730,3 +754,113 @@ describe('brandingRequests', () => {
   })
 })
 
+// ── Store registration (v0.12.0) ─────────────────────────────────────────────
+
+describe('store registration', () => {
+  // No `id` field: the app's converter keeps the id in the document path only.
+  const registration = (owner: string, _id: string, extra: Record<string, unknown> = {}) => ({
+    name: 'Bra Sizwe’s Kitchen',
+    nameLower: 'bra sizwe’s kitchen',
+    vertical: 'food',
+    description: 'Kotas and chips, made fresh.',
+    ownerUid: owner,
+    phone: '0821234567',
+    address: { line1: '5 Main Rd', line2: null, suburbId: 'benoni-central', suburbName: 'Benoni Central' },
+    deliverySuburbIds: ['benoni-central'],
+    approval: 'pending',
+    tradingStatus: 'closed',
+    hours: weekHours,
+    categories: [{ id: 'meals', name: 'Meals', sort: 1 }],
+    imageUrl: null,
+    vendorTerms: { version: '2026-12-17', acceptedAt: serverTimestamp(), acceptedByUid: owner },
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    ...extra,
+  })
+
+  const register = (owner: string, id: string, extra: Record<string, unknown> = {}) => {
+    const db = as(owner)
+    const batch = writeBatch(db)
+    batch.set(doc(db, `stores/${id}`), registration(owner, id, extra))
+    batch.update(doc(db, `users/${owner}`), { storeId: id, updatedAt: serverTimestamp() })
+    return batch.commit()
+  }
+
+  it('registers the store and links the account in one batch', async () => {
+    await assertSucceeds(register('newOwner', 'bra-sizwes-kitchen-7k2f'))
+    await assertSucceeds(getDoc(doc(as('newOwner'), 'stores/bra-sizwes-kitchen-7k2f')))
+    // Still hidden from the public until approved.
+    await assertFails(getDoc(doc(anon(), 'stores/bra-sizwes-kitchen-7k2f')))
+  })
+
+  it('only as pending and closed, with the listed fields and server times', async () => {
+    await assertFails(register('newOwner', 's1', { approval: 'approved' }))
+    await assertFails(register('newOwner', 's2', { tradingStatus: 'open' }))
+    await assertFails(register('newOwner', 's3', { approvalNote: 'please approve' }))
+    await assertFails(register('newOwner', 's4', { review: { by: 'newOwner' } }))
+    await assertFails(register('newOwner', 's5', { createdAt: now }))
+    await assertFails(register('newOwner', 's6', { id: 's6' })) // not a store field
+    await assertFails(register('newOwner', 's7', { imageUrl: 'https://example.com/x.png' }))
+  })
+
+  it('checks the details: phone, suburbs (1 to 5), hours, terms', async () => {
+    await assertFails(register('newOwner', 's1', { phone: '082 123' }))
+    await assertFails(register('newOwner', 's2', { deliverySuburbIds: [] }))
+    await assertFails(register('newOwner', 's3', { deliverySuburbIds: ['a', 'b', 'c', 'd', 'e', 'f'] }))
+    await assertSucceeds(register('newOwner', 's4', { deliverySuburbIds: ['a', 'b', 'c', 'd', 'e'] }))
+  })
+
+  it('refuses bad hours, missing terms or someone else as owner', async () => {
+    await assertFails(register('newOwner', 's1', { hours: { mon: null } }))
+    await assertFails(register('newOwner', 's2', { vendorTerms: null }))
+    await assertFails(
+      register('newOwner', 's3', { vendorTerms: { version: '2026-12-17', acceptedAt: serverTimestamp(), acceptedByUid: 'other' } }),
+    )
+    await assertFails(setDoc(doc(as('newOwner'), 'stores/s4'), registration('other', 's4')))
+  })
+
+  it('one store per account: no second store once linked', async () => {
+    await assertFails(register('storeAdmin', 'second-store'))
+    await assertFails(setDoc(doc(as('storeAdmin'), 'stores/second-store'), registration('storeAdmin', 'second-store')))
+  })
+
+  it('only store admins can register', async () => {
+    await assertFails(register('customer', 'cust-store'))
+    await assertFails(register('driver', 'driver-store'))
+  })
+
+  it('links only once, and only to a store you own', async () => {
+    // Someone else's store
+    await assertFails(updateDoc(doc(as('newOwner'), 'users/newOwner'), { storeId: 'store1' }))
+    // Already linked: can't move to another store, even one you own
+    await seed(async (db) => {
+      await setDoc(doc(db, 'stores/mine2'), baseStore({ id: 'mine2', ownerUid: 'storeAdmin', approval: 'pending' }))
+    })
+    await assertFails(updateDoc(doc(as('storeAdmin'), 'users/storeAdmin'), { storeId: 'mine2' }))
+  })
+
+  it('a store saved without the link can be linked afterwards', async () => {
+    await assertSucceeds(setDoc(doc(as('newOwner'), 'stores/solo'), registration('newOwner', 'solo')))
+    await assertSucceeds(updateDoc(doc(as('newOwner'), 'users/newOwner'), { storeId: 'solo' }))
+  })
+
+  it('while pending, the owner edits their details but can’t open, approve or add admin fields', async () => {
+    const ref = (who = 'pendingOwner') => doc(as(who), 'stores/pendingStore')
+    const edit = (change: Record<string, unknown>) => ({ ...change, updatedAt: serverTimestamp() })
+    await assertSucceeds(updateDoc(ref(), edit({ name: 'Spaza Two', nameLower: 'spaza two', description: 'Open early' })))
+    await assertSucceeds(updateDoc(ref(), edit({ deliverySuburbIds: ['benoni-central', 'boksburg'] })))
+    await assertSucceeds(
+      updateDoc(ref(), edit({ vendorTerms: { version: '2026-12-18', acceptedAt: serverTimestamp(), acceptedByUid: 'pendingOwner' } })),
+    )
+    await assertFails(updateDoc(ref(), edit({ tradingStatus: 'open' })))
+    await assertFails(updateDoc(ref(), edit({ approval: 'approved' })))
+    await assertFails(updateDoc(ref(), edit({ approvalNote: 'hi' })))
+    await assertFails(updateDoc(ref(), edit({ deliverySuburbIds: ['a', 'b', 'c', 'd', 'e', 'f'] })))
+    await assertFails(updateDoc(ref(), { name: 'No timestamp', nameLower: 'no timestamp' }))
+    await assertFails(updateDoc(ref('otherStoreAdmin'), edit({ name: 'Hijack', nameLower: 'hijack' })))
+  })
+
+  it('super admin can still approve', async () => {
+    await assertSucceeds(updateDoc(doc(as('admin'), 'stores/pendingStore'), { approval: 'approved' }))
+  })
+})

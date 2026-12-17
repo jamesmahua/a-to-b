@@ -65,6 +65,48 @@ service cloud.firestore {
       return value is string && value.size() > 0 && value.size() <= maxLen;
     }
 
+    // ── Store registration (spec §10.3, v0.12.0) ──────────────────────────────
+    // The fields a store's owner fills in, and may edit while the store is
+    // pending. Same list as STORE_REGISTRATION_FIELDS in packages/types. Anything
+    // not listed (approval, ownerUid, and whatever super admin adds later, such
+    // as an approval note or review) is out of the owner's reach.
+    function storeOwnerFields() {
+      return ['name', 'nameLower', 'vertical', 'description', 'phone', 'address',
+              'deliverySuburbIds', 'hours', 'categories', 'vendorTerms'];
+    }
+
+    function storeAllFields() {
+      // No 'id': the app's converter keeps the id in the document's path, not in a field.
+      return storeOwnerFields().concat(['ownerUid', 'approval', 'tradingStatus',
+                                        'imageUrl', 'createdAt', 'updatedAt']);
+    }
+
+    // What the registration form sends, checked field by field.
+    // MAX_DELIVERY_SUBURBS = 5 (packages/types): change both together.
+    function isValidStoreProfile(d) {
+      return isNonEmptyString(d.name, 80)
+        && isNonEmptyString(d.nameLower, 80)
+        && d.vertical in ['food', 'retail', 'essentials', 'parcels', 'services']
+        && d.description is string && d.description.size() <= 300
+        && d.phone is string && d.phone.matches('^[+]?[0-9]{9,15}$')
+        && d.address is map
+        && d.address.keys().hasOnly(['line1', 'line2', 'suburbId', 'suburbName'])
+        && isNonEmptyString(d.address.line1, 120)
+        && (d.address.line2 == null || (d.address.line2 is string && d.address.line2.size() <= 120))
+        && isNonEmptyString(d.address.suburbId, 60)
+        && isNonEmptyString(d.address.suburbName, 80)
+        && d.deliverySuburbIds is list
+        && d.deliverySuburbIds.size() >= 1 && d.deliverySuburbIds.size() <= 5
+        && d.hours is map
+        && d.hours.keys().hasOnly(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'])
+        && d.hours.keys().hasAll(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'])
+        && d.categories is list && d.categories.size() <= 20
+        && d.vendorTerms is map
+        && d.vendorTerms.keys().hasOnly(['version', 'acceptedAt', 'acceptedByUid'])
+        && isNonEmptyString(d.vendorTerms.version, 20)
+        && d.vendorTerms.acceptedByUid == uid();
+    }
+
     function isCents(value) {
       return value is int && value >= 0;
     }
@@ -86,11 +128,15 @@ service cloud.firestore {
 
       // Own profile edits: never the role or uid. A store admin may link
       // storeId only to a store they own.
+      // getAfter: the store may be created in the same batch as this link
+      // (store registration), and get() can't see writes in the same batch.
+      // The link is set once: only while the account has no store yet.
       allow update: if signedIn() && uid() == userId
         && unchanged('role') && unchanged('uid')
         && (unchanged('storeId')
             || (resource.data.role == 'store_admin'
-                && storeDoc(request.resource.data.storeId).ownerUid == uid()));
+                && resource.data.storeId == null
+                && getAfter(/databases/$(database)/documents/stores/$(request.resource.data.storeId)).data.ownerUid == uid()));
 
       // Super admin: approve, change roles, fix data.
       allow create, update: if isSuperAdmin();
@@ -152,18 +198,38 @@ service cloud.firestore {
         || (signedIn() && resource.data.ownerUid == uid())
         || isSuperAdmin();
 
-      // A store admin registers their store; it waits for approval.
+      // Registration: a store admin with no store yet sends theirs for approval.
+      // One store per account (v1). It starts pending and closed; only the
+      // listed fields; server timestamps.
       allow create: if hasRole('store_admin')
+        && me().storeId == null
         && request.resource.data.ownerUid == uid()
         && request.resource.data.approval == 'pending'
-        && isNonEmptyString(request.resource.data.name, 80)
-        && request.resource.data.vertical in ['food', 'retail', 'essentials', 'parcels', 'services'];
+        && request.resource.data.tradingStatus == 'closed'
+        && request.resource.data.imageUrl == null
+        && request.resource.data.keys().hasOnly(storeAllFields())
+        && request.resource.data.keys().hasAll(storeAllFields())
+        && isValidStoreProfile(request.resource.data)
+        && request.resource.data.vendorTerms.acceptedAt == request.time
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
 
-      // The owner runs their store (hours, open/paused/closed, categories)
-      // but can't approve themselves or hand the store to someone else.
+      // The owner:
+      //  - while pending: edits their registration (listed fields only); the
+      //    store stays closed; terms re-accepted if they change.
+      //  - once approved (or suspended): only open / paused / closed.
+      // Never approval or ownerUid, or fields super admin owns.
       allow update: if signedIn() && resource.data.ownerUid == uid()
-        && unchanged('approval') && unchanged('ownerUid')
-        && request.resource.data.tradingStatus in ['open', 'paused', 'closed'];
+        && (
+          (resource.data.approval == 'pending'
+            && changedOnly(storeOwnerFields().concat(['updatedAt']))
+            && isValidStoreProfile(request.resource.data)
+            && (unchanged('vendorTerms') || request.resource.data.vendorTerms.acceptedAt == request.time)
+            && request.resource.data.updatedAt == request.time)
+          || (resource.data.approval in ['approved', 'suspended']
+            && changedOnly(['tradingStatus', 'updatedAt'])
+            && request.resource.data.tradingStatus in ['open', 'paused', 'closed'])
+        );
 
       allow create, update, delete: if isSuperAdmin();
 

@@ -1,11 +1,104 @@
 /**
- * Store admin: running the store. Products (sold out, price) and the store's
- * Open / Paused / Closed switch. The security rules already allow exactly these
- * changes for the store's own admin (firestore.rules: stores + products).
+ * Store admin: registering and running the store. Registration (v0.12.0),
+ * products (sold out, price) and the Open / Paused / Closed switch. The security
+ * rules allow exactly these changes for the store's own admin
+ * (firestore.rules: stores, products, users).
  */
-import { onSnapshot, serverTimestamp, updateDoc, type Unsubscribe } from 'firebase/firestore'
-import type { Cents, Product, TradingStatus } from '@repo/types'
-import { productRef, productsCol, storeRef } from './refs'
+import { onSnapshot, serverTimestamp, updateDoc, writeBatch, type Unsubscribe } from 'firebase/firestore'
+import {
+  DEFAULT_STORE_CATEGORIES,
+  STORE_VENDOR_TERMS_VERSION,
+  makeStoreId,
+  type Address,
+  type Cents,
+  type OpeningHours,
+  type Product,
+  type TradingStatus,
+  type Vertical,
+} from '@repo/types'
+import { getDb } from './app'
+import { productRef, productsCol, storeRef, userRef } from './refs'
+
+// ── Registration (spec §10.3, v0.12.0) ────────────────────────────────────────
+
+/** What the registration form collects. Checked again by the rules. */
+export interface StoreRegistrationInput {
+  name: string
+  vertical: Vertical
+  description: string
+  /** Already tidied: 0821234567 or +27821234567. */
+  phone: string
+  address: Address
+  deliverySuburbIds: string[]
+  hours: OpeningHours
+}
+
+/**
+ * Sends a new store for approval and links it to the account, in ONE batch:
+ * either both are saved or neither, so no store is ever left without its owner.
+ * The store starts pending and closed, with the default product categories for
+ * its type. Returns the new store's id.
+ */
+export async function registerStore(uid: string, input: StoreRegistrationInput): Promise<string> {
+  const storeId = makeStoreId(input.name)
+  const batch = writeBatch(getDb())
+  batch.set(storeRef(storeId), {
+    id: storeId,
+    ...profileFields(input),
+    ownerUid: uid,
+    approval: 'pending',
+    tradingStatus: 'closed',
+    categories: DEFAULT_STORE_CATEGORIES[input.vertical],
+    imageUrl: null,
+    vendorTerms: { version: STORE_VENDOR_TERMS_VERSION, acceptedAt: serverTimestamp(), acceptedByUid: uid },
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  } as never)
+  batch.update(userRef(uid), { storeId, updatedAt: serverTimestamp() } as never)
+  await batch.commit()
+  return storeId
+}
+
+/**
+ * Edits a registration while it's still pending (the rules refuse it once
+ * K&K has decided). If the store type changed, the starting categories follow,
+ * since no products can exist yet. Re-accepts the terms if the store agreed to
+ * an older version (or none).
+ */
+export function updateStoreRegistration(
+  uid: string,
+  storeId: string,
+  input: StoreRegistrationInput,
+  opts: { verticalChanged: boolean; acceptTerms: boolean },
+): Promise<void> {
+  return updateDoc(storeRef(storeId), {
+    ...profileFields(input),
+    ...(opts.verticalChanged ? { categories: DEFAULT_STORE_CATEGORIES[input.vertical] } : {}),
+    ...(opts.acceptTerms
+      ? { vendorTerms: { version: STORE_VENDOR_TERMS_VERSION, acceptedAt: serverTimestamp(), acceptedByUid: uid } }
+      : {}),
+    updatedAt: serverTimestamp(),
+  } as never)
+}
+
+function profileFields(input: StoreRegistrationInput) {
+  const name = input.name.trim()
+  return {
+    name,
+    nameLower: name.toLowerCase(),
+    vertical: input.vertical,
+    description: input.description.trim(),
+    phone: input.phone,
+    address: {
+      line1: input.address.line1.trim(),
+      line2: input.address.line2?.trim() || null,
+      suburbId: input.address.suburbId,
+      suburbName: input.address.suburbName,
+    },
+    deliverySuburbIds: input.deliverySuburbIds,
+    hours: input.hours,
+  }
+}
 
 /**
  * Every product of one store, live, including sold-out ones and (for the owner)
