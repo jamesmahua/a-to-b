@@ -329,6 +329,24 @@ service cloud.firestore {
           && p.storePayoutCents + p.driverPayoutCents + p.platformRevenueCents == p.totalCents;
       }
 
+      // Ending a paid order (customer cancel, store reject): a paid DEMO order
+      // must record its refund in the same write (v0.13.0), for the full total,
+      // stamped now; reference and provider unchanged. Anything else: payment
+      // untouched (Peach refunds will come from a Cloud Function).
+      function paidDemo() {
+        return o().payment.status == 'paid' && o().payment.provider == 'demo';
+      }
+      function refundRecorded() {
+        return (!paidDemo() && n().payment == o().payment)
+          || (paidDemo()
+            && n().payment.keys().hasOnly(['provider', 'status', 'reference', 'refundedCents', 'refundedAt'])
+            && n().payment.provider == 'demo'
+            && n().payment.reference == o().payment.reference
+            && n().payment.status == 'refunded'
+            && n().payment.refundedCents == o().pricing.totalCents
+            && n().payment.refundedAt == request.time);
+      }
+
       allow read: if signedIn() && (
         o().customerUid == uid()
         || managesStore(o().storeId)
@@ -361,8 +379,9 @@ service cloud.firestore {
           && stamped('paidAt'))
         // Cancel before the store accepts.
         || ((statusMove('awaiting_payment', 'cancelled') || statusMove('pending', 'cancelled'))
-          && changedOnly(['status', 'cancellation', 'timestamps', 'updatedAt'])
+          && changedOnly(['status', 'cancellation', 'payment', 'timestamps', 'updatedAt'])
           && n().cancellation.by == 'customer'
+          && refundRecorded()
           && stamped('cancelledAt'))
       );
 
@@ -372,8 +391,9 @@ service cloud.firestore {
           && changedOnly(['status', 'timestamps', 'updatedAt'])
           && stamped('acceptedAt'))
         || (statusMove('pending', 'rejected')
-          && changedOnly(['status', 'rejectReason', 'timestamps', 'updatedAt'])
+          && changedOnly(['status', 'rejectReason', 'payment', 'timestamps', 'updatedAt'])
           && n().rejectReason in ['out_of_stock', 'too_busy', 'closing_soon', 'other']
+          && refundRecorded()
           && stamped('rejectedAt'))
         || (statusMove('preparing', 'ready')
           && changedOnly(['status', 'timestamps', 'updatedAt'])

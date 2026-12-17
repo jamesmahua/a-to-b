@@ -5,6 +5,7 @@ import type { Driver, Order } from '@repo/types'
 import { AppText, Card, ChipTabs, Notice, Screen, theme } from '@repo/ui'
 import { AdminHeader } from '../../components/AdminHeader'
 import { AssignDriverSheet } from '../../components/AssignDriverSheet'
+import { CancelOrderSheet } from '../../components/CancelOrderSheet'
 import { DispatchOrderCard } from '../../components/DispatchOrderCard'
 import { DISPATCH_STATUSES, DISPATCH_TABS, freeDriverCount, groupDispatch, isUrgent, type DispatchTab } from '../../lib/dispatch'
 import { useNow } from '../../lib/hooks'
@@ -29,6 +30,7 @@ export default function DispatchBoard() {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [tab, setTab] = useState<DispatchTab>('needs_driver')
   const [assigningId, setAssigningId] = useState<string | null>(null)
+  const [cancellingId, setCancellingId] = useState<string | null>(null)
 
   useEffect(
     () =>
@@ -55,6 +57,10 @@ export default function DispatchBoard() {
   useEffect(() => {
     if (assigningId && orders && !assigning) setAssigningId(null)
   }, [assigningId, orders, assigning])
+  const cancelling = cancellingId ? ((orders ?? []).find((o) => o.id === cancellingId) ?? null) : null
+  useEffect(() => {
+    if (cancellingId && orders && !cancelling) setCancellingId(null)
+  }, [cancellingId, orders, cancelling])
 
   const summary = orders
     ? `${groups.needs_driver.length} need a driver · ${freeDrivers} ${freeDrivers === 1 ? 'driver' : 'drivers'} free`
@@ -90,7 +96,13 @@ export default function DispatchBoard() {
         ) : null}
 
         {list.map((order) => (
-          <DispatchOrderCard key={order.id} order={order} now={now} onAssign={(o) => setAssigningId(o.id)} />
+          <DispatchOrderCard
+            key={order.id}
+            order={order}
+            now={now}
+            onAssign={(o) => setAssigningId(o.id)}
+            onCancel={(o) => setCancellingId(o.id)}
+          />
         ))}
 
         {orders && orders.length >= MAX_ORDERS ? (
@@ -106,6 +118,7 @@ export default function DispatchBoard() {
         openOrders={orders ?? []}
         onClose={() => setAssigningId(null)}
       />
+      <CancelOrderSheet order={cancelling} onClose={() => setCancellingId(null)} />
     </View>
   )
 }

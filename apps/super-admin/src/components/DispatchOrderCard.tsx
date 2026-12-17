@@ -1,7 +1,7 @@
 import { StyleSheet, View } from 'react-native'
 import { ORDER_STATUS_LABELS, formatRand, formatWaiting, minutesSince, type Order } from '@repo/types'
 import { AppText, Button, Card, Tag, theme } from '@repo/ui'
-import { canAssign, isUrgent, paidAt } from '../lib/dispatch'
+import { canAssign, canCancel, isUrgent, paidAt } from '../lib/dispatch'
 
 const STATUS_COLOURS: Partial<Record<Order['status'], string>> = {
   pending: theme.color.info,
@@ -15,13 +15,15 @@ export interface DispatchOrderCardProps {
   now: Date
   /** Opens the assign-driver sheet for this order. */
   onAssign: (order: Order) => void
+  /** Opens the cancel sheet for this order (v0.13.0). */
+  onCancel: (order: Order) => void
 }
 
 /**
  * One order on the dispatch board: where it's going from and to, how long since
- * it was paid, who's driving, and an Assign / Change driver button.
+ * it was paid, who's driving, an Assign / Change driver button, and Cancel.
  */
-export function DispatchOrderCard({ order, now, onAssign }: DispatchOrderCardProps) {
+export function DispatchOrderCard({ order, now, onAssign, onCancel }: DispatchOrderCardProps) {
   const urgent = isUrgent(order, now)
   const sincePaid = formatWaiting(minutesSince(paidAt(order), now))
   const onTheWay = order.status === 'out_for_delivery'
@@ -70,6 +72,9 @@ export function DispatchOrderCard({ order, now, onAssign }: DispatchOrderCardPro
             fullWidth={false}
             onPress={() => onAssign(order)}
           />
+        ) : null}
+        {canCancel(order) ? (
+          <Button label="Cancel" variant="ghost" fullWidth={false} onPress={() => onCancel(order)} />
         ) : null}
       </View>
     </Card>

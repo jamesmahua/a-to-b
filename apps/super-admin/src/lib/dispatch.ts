@@ -5,6 +5,9 @@
 import {
   DRIVER_ASSIGNABLE_STATUSES,
   driverDispatchState,
+  formatRand,
+  needsDemoRefund,
+  nextStatusesFor,
   minutesSince,
   type Driver,
   type Order,
@@ -155,4 +158,40 @@ export function dispatchError(error: unknown): string {
   }
   if (code === 'permission-denied') return 'Only super admins can assign drivers. Try logging out and in again.'
   return 'We couldn’t assign the driver. Please try again.'
+}
+
+// ── Cancelling (spec §10.5 step 4, v0.13.0) ───────────────────────────────────
+
+/** Can super admin still cancel it? Same transition table the rules use. */
+export const canCancel = (order: Pick<Order, 'status'>): boolean => nextStatusesFor('super_admin', order.status).includes('cancelled')
+
+/** What will happen, shown in the cancel sheet before confirming. */
+export function cancelEffects(order: Pick<Order, 'status' | 'driverFirstName' | 'payment' | 'pricing'>): string[] {
+  const lines: string[] = []
+  if (needsDemoRefund(order)) {
+    lines.push(`${formatRand(order.pricing.totalCents)} is marked refunded to the customer (demo: no real money moves).`)
+  } else if (order.payment.status === 'paid') {
+    lines.push('The payment needs a refund through Peach (not automatic yet).')
+  }
+  if (order.driverFirstName) {
+    lines.push(
+      order.status === 'out_for_delivery'
+        ? `${order.driverFirstName} already has the order. Call them to agree what happens to it. Their pay for this trip isn’t decided yet.`
+        : `${order.driverFirstName} is freed for another job.`,
+    )
+  }
+  lines.push('The store sees it as cancelled and stops preparing it.')
+  return lines
+}
+
+/** Plain-language errors for cancelling. */
+export function cancelError(error: unknown): string {
+  const e = error as { problem?: string; code?: string } | null
+  if (e?.problem === 'order_missing') return 'This order no longer exists.'
+  if (e?.problem === 'order_closed') return 'This order has already finished, so it can’t be cancelled.'
+  if (e?.code === 'unavailable' || e?.code === 'failed-precondition') {
+    return 'No connection right now. Check your data or Wi-Fi and try again.'
+  }
+  if (e?.code === 'permission-denied') return 'Only super admins can do this. Try logging out and in again.'
+  return 'That didn’t save. Please try again.'
 }

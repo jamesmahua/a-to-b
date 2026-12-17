@@ -83,6 +83,7 @@ export default function TrackOrder() {
           {tracking.headline}
         </AppText>
         {tracking.detail ? <AppText>{tracking.detail}</AppText> : null}
+        {tracking.refund ? <Notice tone="info">{tracking.refund}</Notice> : null}
       </Stack>
 
       <Card>

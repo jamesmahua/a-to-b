@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { driverDispatchState, type Driver, type Order, type TimestampLike } from '@repo/types'
 import {
+  cancelEffects,
+  cancelError,
+  canCancel,
   DISPATCH_STATUSES,
   canAssign,
   dispatchError,
@@ -156,5 +159,32 @@ describe('error messages', () => {
     expect(dispatchError({ name: 'DispatchError', problem: 'order_closed' })).toMatch(/moved on/)
     expect(dispatchError({ code: 'unavailable' })).toMatch(/No connection/)
     expect(dispatchError(new Error('boom'))).toMatch(/try again/)
+  })
+})
+
+describe('cancelling (v0.13.0)', () => {
+  const paid = { provider: 'demo' as const, status: 'paid' as const, reference: 'DEMO-1' }
+  const pricing = { totalCents: 12950 } as Order['pricing']
+
+  it('allows cancelling open orders only', () => {
+    expect(canCancel(order('a', 'pending'))).toBe(true)
+    expect(canCancel(order('a', 'out_for_delivery'))).toBe(true)
+    expect(canCancel(order('a', 'delivered'))).toBe(false)
+    expect(canCancel(order('a', 'cancelled'))).toBe(false)
+  })
+
+  it('says what will happen: refund, driver, store', () => {
+    const ready = cancelEffects(order('a', 'ready', { payment: paid, pricing, driverFirstName: 'Sipho' }))
+    expect(ready[0]).toContain('R129.50 is marked refunded')
+    expect(ready[1]).toBe('Sipho is freed for another job.')
+    const onTheWay = cancelEffects(order('a', 'out_for_delivery', { payment: paid, pricing, driverFirstName: 'Sipho' }))
+    expect(onTheWay[1]).toContain('already has the order')
+    const unpaid = cancelEffects(order('a', 'pending', { payment: { ...paid, status: 'unpaid' }, pricing, driverFirstName: null }))
+    expect(unpaid).toEqual(['The store sees it as cancelled and stops preparing it.'])
+  })
+
+  it('explains errors plainly', () => {
+    expect(cancelError({ problem: 'order_closed' })).toContain('already finished')
+    expect(cancelError({ code: 'permission-denied' })).toContain('Only super admins')
   })
 })

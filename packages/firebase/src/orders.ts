@@ -25,6 +25,8 @@ import {
   calculateOrderPricing,
   canTransition,
   driverDispatchState,
+  needsDemoRefund,
+  type AdminCancelReason,
   generateCollectionCode,
   generateOrderCode,
   getCustomerUnitPrice,
@@ -179,18 +181,38 @@ function statusUpdate(
 }
 
 type O = Pick<Order, 'id' | 'status'>
+/** Orders that may be ended after payment: the refund needs the payment and total. */
+type Paid = O & Pick<Order, 'payment' | 'pricing'>
+
+/**
+ * DEMO refund (v0.13.0): ending a paid demo order records a refund of the full
+ * total in the same write (the rules insist). No money moves. Peach orders are
+ * left alone for the refund Cloud Function (not built).
+ */
+function demoRefund(order: Pick<Order, 'payment' | 'pricing'>): UpdateData<Order> {
+  if (!needsDemoRefund(order)) return {}
+  return {
+    payment: {
+      provider: order.payment.provider,
+      status: 'refunded',
+      reference: order.payment.reference,
+      refundedCents: order.pricing.totalCents,
+      refundedAt: serverTimestamp(),
+    },
+  } as UpdateData<Order>
+}
 
 // Customer
 /** DEMO: stands in for Peach Payments until the payment Cloud Function exists. */
 export const payOrderDemo = (order: O) =>
   moveOrder(order, 'pending', 'customer', { payment: { provider: 'demo', status: 'paid', reference: `DEMO-${order.id}` } })
-export const cancelOrderAsCustomer = (order: O, reason: string | null = null) =>
-  moveOrder(order, 'cancelled', 'customer', { cancellation: { by: 'customer', reason } })
+export const cancelOrderAsCustomer = (order: Paid, reason: string | null = null) =>
+  moveOrder(order, 'cancelled', 'customer', { cancellation: { by: 'customer', reason }, ...demoRefund(order) })
 
 // Store admin
 export const acceptOrder = (order: O) => moveOrder(order, 'preparing', 'store_admin')
-export const rejectOrder = (order: O, reason: RejectReason) =>
-  moveOrder(order, 'rejected', 'store_admin', { rejectReason: reason })
+export const rejectOrder = (order: Paid, reason: RejectReason) =>
+  moveOrder(order, 'rejected', 'store_admin', { rejectReason: reason, ...demoRefund(order) })
 export const markOrderReady = (order: O) => moveOrder(order, 'ready', 'store_admin')
 
 // Driver
@@ -208,8 +230,46 @@ export async function markOrderDelivered(order: O, driverUid: string): Promise<v
 }
 
 // Super admin
-export const cancelOrderAsAdmin = (order: O, reason: string) =>
-  moveOrder(order, 'cancelled', 'super_admin', { cancellation: { by: 'super_admin', reason } })
+export type CancelProblem = 'order_missing' | 'order_closed'
+
+export class CancelError extends Error {
+  constructor(
+    readonly problem: CancelProblem,
+    message: string,
+  ) {
+    super(message)
+    this.name = 'CancelError'
+  }
+}
+
+/**
+ * Super admin cancels any open order (spec §10.5 step 4, v0.13.0), with a
+ * listed reason. In one transaction: re-reads the order (it may have moved on
+ * since the screen loaded), records a demo refund if it was paid, and frees
+ * the assigned driver if this was their current job.
+ */
+export async function cancelOrderAsAdmin(order: Pick<Order, 'id'>, reason: AdminCancelReason): Promise<void> {
+  await runTransaction(getDb(), async (tx) => {
+    const snap = await tx.get(orderRef(order.id))
+    if (!snap.exists()) throw new CancelError('order_missing', 'This order no longer exists.')
+    const fresh = snap.data()
+    if (!canTransition('super_admin', fresh.status, 'cancelled')) {
+      throw new CancelError('order_closed', 'This order has already finished.')
+    }
+    const driverSnap = fresh.driverUid ? await tx.get(driverRef(fresh.driverUid)) : null
+
+    tx.update(
+      orderRef(order.id),
+      statusUpdate(fresh, 'cancelled', 'super_admin', {
+        cancellation: { by: 'super_admin', reason },
+        ...demoRefund(fresh),
+      }),
+    )
+    if (driverSnap?.exists() && driverSnap.data().activeOrderId === order.id) {
+      tx.update(driverRef(driverSnap.id), { activeOrderId: null, availability: 'available', updatedAt: serverTimestamp() })
+    }
+  })
+}
 
 /** Why an assignment was refused. The super admin app turns these into plain language. */
 export type DispatchProblem = 'order_missing' | 'order_closed' | 'driver_missing' | 'driver_not_approved' | 'driver_busy' | 'driver_offline'

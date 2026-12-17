@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Order, OrderTimestamps, TimestampLike } from '@repo/types'
-import { customerCanCancel, getTracking } from './tracking'
+import { customerCanCancel, getTracking, refundLine } from './tracking'
 
 /** A fake Firestore timestamp for tests. */
 const at = (iso: string): TimestampLike => {
@@ -83,5 +83,21 @@ describe('customerCanCancel', () => {
     expect(customerCanCancel('preparing')).toBe(false)
     expect(customerCanCancel('delivered')).toBe(false)
     expect(customerCanCancel('cancelled')).toBe(false)
+  })
+})
+
+describe('cancelled and refunded (v0.13.0)', () => {
+  it('gives the admin’s reason in the customer’s words', () => {
+    const t = getTracking(order({ status: 'cancelled', cancellation: { by: 'super_admin', reason: 'no_driver' } }))
+    expect(t.detail).toBe('Klick&Kolleka cancelled this order. We couldn’t find a driver in time.')
+    const old = getTracking(order({ status: 'cancelled', cancellation: { by: 'super_admin', reason: 'test' } }))
+    expect(old.detail).toBe('Klick&Kolleka cancelled this order.')
+  })
+
+  it('shows the refund once a paid order has ended', () => {
+    const payment = { provider: 'demo' as const, status: 'refunded' as const, reference: 'DEMO-1', refundedCents: 8950, refundedAt: null }
+    expect(getTracking(order({ status: 'rejected', rejectReason: 'too_busy', payment })).refund).toBe('R89.50 refunded to you.')
+    expect(getTracking(order({ status: 'cancelled', cancellation: { by: 'customer', reason: null } })).refund).toBeNull()
+    expect(refundLine({ status: 'refunded', refundedCents: null })).toBe('Your payment was refunded.')
   })
 })

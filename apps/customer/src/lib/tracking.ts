@@ -4,7 +4,16 @@
  * Why keep this out of the screen? The screen only has to draw what this returns,
  * and every status can be tested here without Firebase or a phone.
  */
-import { REJECT_REASON_LABELS, nextStatusesFor, type Order, type OrderStatus, type OrderTimestamps } from '@repo/types'
+import {
+  ADMIN_CANCEL_REASON_TEXT,
+  REJECT_REASON_LABELS,
+  formatRand,
+  isAdminCancelReason,
+  nextStatusesFor,
+  type Order,
+  type OrderStatus,
+  type OrderTimestamps,
+} from '@repo/types'
 
 /** done = happened · current = happening now · upcoming = still to come · skipped = won't happen (order ended) */
 export type StepState = 'done' | 'current' | 'upcoming' | 'skipped'
@@ -27,6 +36,23 @@ export interface Tracking {
   finished: boolean
   /** True when it ended badly, so the screen can colour it differently. */
   problem: boolean
+  /** "R89.50 refunded to you." once a paid order was cancelled or rejected (v0.13.0), else null. */
+  refund: string | null
+}
+
+/** The refund line for a cancelled or rejected order that had been paid. */
+export function refundLine(payment: Pick<Order['payment'], 'status' | 'refundedCents'> | undefined): string | null {
+  if (payment?.status !== 'refunded') return null
+  return payment.refundedCents ? `${formatRand(payment.refundedCents)} refunded to you.` : 'Your payment was refunded.'
+}
+
+/** Why the order was cancelled, in the customer's words. */
+function cancelledDetail(cancellation: Order['cancellation']): string {
+  if (cancellation?.by === 'customer') return 'You cancelled this order.'
+  if (isAdminCancelReason(cancellation?.reason)) {
+    return `Klick&Kolleka cancelled this order. ${ADMIN_CANCEL_REASON_TEXT[cancellation.reason]}`
+  }
+  return 'Klick&Kolleka cancelled this order.'
 }
 
 /**
@@ -73,7 +99,10 @@ const DONE_COUNT: Record<OrderStatus, number> = {
   cancelled: 0, // worked out from the timestamps below
 }
 
-export function getTracking(order: Pick<Order, 'status' | 'storeName' | 'driverFirstName' | 'rejectReason' | 'cancellation' | 'timestamps'>): Tracking {
+export function getTracking(
+  order: Pick<Order, 'status' | 'storeName' | 'driverFirstName' | 'rejectReason' | 'cancellation' | 'timestamps'> &
+    Partial<Pick<Order, 'payment'>>,
+): Tracking {
   const { status, storeName, timestamps } = order
   const ended = status === 'rejected' || status === 'cancelled'
 
@@ -103,12 +132,16 @@ export function getTracking(order: Pick<Order, 'status' | 'storeName' | 'driverF
       `${storeName} couldn’t take this order`,
       order.rejectReason ? `Reason: ${REJECT_REASON_LABELS[order.rejectReason]}.` : null,
     ],
-    cancelled: [
-      'Order cancelled',
-      order.cancellation?.by === 'customer' ? 'You cancelled this order.' : 'Klick&Kolleka cancelled this order.',
-    ],
+    cancelled: ['Order cancelled', cancelledDetail(order.cancellation)],
   }
   const [headline, detail] = copy[status]
 
-  return { headline, detail, steps, finished: ended || status === 'delivered', problem: ended }
+  return {
+    headline,
+    detail,
+    steps,
+    finished: ended || status === 'delivered',
+    problem: ended,
+    refund: ended ? refundLine(order.payment) : null,
+  }
 }

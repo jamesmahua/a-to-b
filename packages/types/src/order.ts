@@ -139,6 +139,12 @@ export interface OrderPayment {
   provider: PaymentProvider
   status: PaymentStatus
   reference: string | null
+  /**
+   * Set when a paid order is cancelled or rejected (v0.13.0). DEMO: a record
+   * only, no money moves. With Peach, a Cloud Function makes the real refund.
+   */
+  refundedCents?: Cents | null
+  refundedAt?: TimestampLike | null
 }
 
 /**
@@ -198,4 +204,49 @@ export function generateCollectionCode(random: () => number = Math.random): stri
   return Math.floor(random() * 10000)
     .toString()
     .padStart(4, '0')
+}
+
+// ── Cancelling and refunds (spec §10.5 step 4, v0.13.0) ─────────────────────
+
+/** Why super admin cancelled an order. Stored as `cancellation.reason`. */
+export const ADMIN_CANCEL_REASONS = [
+  'customer_asked',
+  'store_cannot_fulfil',
+  'no_driver',
+  'delivery_problem',
+  'duplicate_or_test',
+  'other',
+] as const
+export type AdminCancelReason = (typeof ADMIN_CANCEL_REASONS)[number]
+
+/** Admin-facing labels. */
+export const ADMIN_CANCEL_REASON_LABELS: Record<AdminCancelReason, string> = {
+  customer_asked: 'Customer asked to cancel',
+  store_cannot_fulfil: 'Store can’t make the order',
+  no_driver: 'No driver available',
+  delivery_problem: 'Delivery problem',
+  duplicate_or_test: 'Duplicate or test order',
+  other: 'Other',
+}
+
+/** Customer-facing sentence on the tracking screen. */
+export const ADMIN_CANCEL_REASON_TEXT: Record<AdminCancelReason, string> = {
+  customer_asked: 'We cancelled it as you asked.',
+  store_cannot_fulfil: 'The store couldn’t make your order.',
+  no_driver: 'We couldn’t find a driver in time.',
+  delivery_problem: 'There was a problem with the delivery.',
+  duplicate_or_test: 'It was a duplicate or test order.',
+  other: 'Sorry for the trouble.',
+}
+
+export const isAdminCancelReason = (reason: string | null | undefined): reason is AdminCancelReason =>
+  (ADMIN_CANCEL_REASONS as readonly string[]).includes(reason ?? '')
+
+/**
+ * Does ending this order mean a refund? Only when it was paid. DEMO orders get
+ * the refund recorded on the order; Peach orders will be refunded by a Cloud
+ * Function (not built), so the app leaves their payment alone.
+ */
+export function needsDemoRefund(order: Pick<Order, 'payment'>): boolean {
+  return order.payment.status === 'paid' && order.payment.provider === 'demo'
 }

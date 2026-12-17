@@ -450,6 +450,40 @@ describe('order lifecycle', () => {
     await assertSucceeds(move(as('admin'), 'cancelled', 'cancelledAt', { cancellation: { by: 'super_admin', reason: 'test' } }))
   })
 
+  // ── Demo refunds (v0.13.0) ──
+  const paid = { provider: 'demo', status: 'paid', reference: 'DEMO-order1' }
+  const refunded = (extra: Record<string, unknown> = {}) => ({
+    payment: { ...paid, status: 'refunded', refundedCents: pricing.totalCents, refundedAt: serverTimestamp(), ...extra },
+  })
+
+  it('customer: cancelling a paid order must record the full refund', async () => {
+    await put({ status: 'pending', payment: paid })
+    const cancel = { cancellation: { by: 'customer', reason: null } }
+    await assertFails(move(as('customer'), 'cancelled', 'cancelledAt', cancel))
+    await assertFails(move(as('customer'), 'cancelled', 'cancelledAt', { ...cancel, ...refunded({ refundedCents: 1 }) }))
+    await assertFails(move(as('customer'), 'cancelled', 'cancelledAt', { ...cancel, ...refunded({ refundedAt: now }) }))
+    await assertFails(move(as('customer'), 'cancelled', 'cancelledAt', { ...cancel, ...refunded({ reference: 'MINE' }) }))
+    await assertSucceeds(move(as('customer'), 'cancelled', 'cancelledAt', { ...cancel, ...refunded() }))
+  })
+
+  it('customer: an unpaid order can’t be marked refunded', async () => {
+    await put({ status: 'awaiting_payment' })
+    await assertFails(
+      move(as('customer'), 'cancelled', 'cancelledAt', { cancellation: { by: 'customer', reason: null }, ...refunded() }),
+    )
+  })
+
+  it('store admin: rejecting a paid order must record the full refund', async () => {
+    await put({ status: 'pending', payment: paid })
+    await assertFails(move(as('storeAdmin'), 'rejected', 'rejectedAt', { rejectReason: 'too_busy' }))
+    await assertSucceeds(move(as('storeAdmin'), 'rejected', 'rejectedAt', { rejectReason: 'too_busy', ...refunded() }))
+  })
+
+  it('store admin: can’t refund while accepting', async () => {
+    await put({ status: 'pending', payment: paid })
+    await assertFails(move(as('storeAdmin'), 'preparing', 'acceptedAt', refunded()))
+  })
+
   it('nobody deletes orders, not even super admin', async () => {
     await put({ status: 'delivered' })
     await assertFails(deleteDoc(doc(as('admin'), 'orders/order1')))
@@ -927,4 +961,3 @@ describe('store approvals', () => {
     await assertFails(updateDoc(ownerRef(), { approval: 'pending', updatedAt: serverTimestamp() }))
   })
 })
-
