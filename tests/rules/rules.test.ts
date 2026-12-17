@@ -725,10 +725,60 @@ describe('drivers', () => {
 })
 
 describe('config', () => {
+  // Pricing settings (v0.13.0): new version + history record in one batch.
+  const values = { markupBps: 1000, serviceFeeCents: 1200, deliveryFeeCents: 1500, commissionBps: 0, driverDeliveryShareBps: 10000 }
+  const save = (who: string, change: Record<string, unknown> = {}, history: Record<string, unknown> = {}, version = 2) => {
+    const db = as(who)
+    const batch = writeBatch(db)
+    batch.set(doc(db, 'config/pricing'), {
+      version,
+      ...values,
+      updatedAt: serverTimestamp(),
+      updatedBy: who,
+      updatedByName: 'Tumi',
+      ...change,
+    })
+    batch.set(doc(db, `pricingHistory/${version}`), {
+      version,
+      ...values,
+      changedBy: who,
+      changedByName: 'Tumi',
+      changedAt: serverTimestamp(),
+      ...change,
+      ...history,
+    })
+    return batch.commit()
+  }
+
   it('anyone reads pricing; only super admin changes it', async () => {
     await assertSucceeds(getDoc(doc(anon(), 'config/pricing')))
     await assertFails(updateDoc(doc(as('storeAdmin'), 'config/pricing'), { markupBps: 0 }))
-    await assertSucceeds(updateDoc(doc(as('admin'), 'config/pricing'), { markupBps: 1000 }))
+    await assertFails(save('storeAdmin'))
+    await assertSucceeds(save('admin'))
+    await assertSucceeds(getDoc(doc(as('admin'), 'pricingHistory/2')))
+    await assertFails(getDoc(doc(as('storeAdmin'), 'pricingHistory/2')))
+  })
+
+  it('pricing: version +1, with a history record, every value in range', async () => {
+    await assertFails(updateDoc(doc(as('admin'), 'config/pricing'), { markupBps: 1000 })) // no version, no history
+    await assertFails(save('admin', {}, {}, 3)) // skips a version
+    await assertFails(save('admin', { markupBps: 6000 }))
+    await assertFails(save('admin', { deliveryFeeCents: -100 }))
+    await assertFails(save('admin', { serviceFeeCents: 12.5 }))
+    await assertFails(save('admin', { extra: true }))
+    await assertFails(save('admin', { updatedBy: 'someoneElse' }))
+    await assertFails(save('admin', {}, { changedAt: now }))
+  })
+
+  it('pricing history can’t be edited or deleted', async () => {
+    await assertSucceeds(save('admin'))
+    await assertFails(updateDoc(doc(as('admin'), 'pricingHistory/2'), { markupBps: 0 }))
+    await assertFails(deleteDoc(doc(as('admin'), 'pricingHistory/2')))
+  })
+
+  it('other config docs stay super admin only', async () => {
+    await assertSucceeds(setDoc(doc(as('admin'), 'config/flags'), { demo: true }))
+    await assertFails(setDoc(doc(as('storeAdmin'), 'config/flags'), { demo: true }))
   })
 })
 

@@ -158,7 +158,48 @@ service cloud.firestore {
 
     match /config/{docId} {
       allow read: if true;
-      allow write: if isSuperAdmin();
+      allow write: if isSuperAdmin() && docId != 'pricing';
+
+      // Pricing settings (v0.13.0): super admin only, every value checked,
+      // version +1 on each save, who and when stamped, and the same version
+      // written to pricingHistory in the same batch. Ranges = PRICING_LIMITS in
+      // packages/types: change both together.
+      allow create, update: if isSuperAdmin() && docId == 'pricing'
+        && isValidPricing(request.resource.data)
+        && request.resource.data.version == (resource == null ? 1 : resource.data.version + 1)
+        && existsAfter(/databases/$(database)/documents/pricingHistory/$(string(request.resource.data.version)));
+    }
+
+    function inRange(v, lo, hi) {
+      return v is int && v >= lo && v <= hi;
+    }
+
+    function isValidPricing(d) {
+      return d.keys().hasOnly(['version', 'markupBps', 'serviceFeeCents', 'deliveryFeeCents', 'commissionBps',
+                               'driverDeliveryShareBps', 'updatedAt', 'updatedBy', 'updatedByName'])
+        && d.version is int
+        && inRange(d.markupBps, 0, 5000)
+        && inRange(d.serviceFeeCents, 0, 10000)
+        && inRange(d.deliveryFeeCents, 0, 20000)
+        && inRange(d.commissionBps, 0, 5000)
+        && inRange(d.driverDeliveryShareBps, 0, 10000)
+        && d.updatedAt == request.time
+        && d.updatedBy == uid()
+        && isNonEmptyString(d.updatedByName, 60);
+    }
+
+    // One record per pricing version: written with the change, never edited.
+    match /pricingHistory/{version} {
+      allow read: if isSuperAdmin();
+      allow create: if isSuperAdmin()
+        && request.resource.data.keys().hasOnly(['version', 'markupBps', 'serviceFeeCents', 'deliveryFeeCents',
+                                                 'commissionBps', 'driverDeliveryShareBps', 'changedBy',
+                                                 'changedByName', 'changedAt'])
+        && string(request.resource.data.version) == version
+        && getAfter(/databases/$(database)/documents/config/pricing).data.version == request.resource.data.version
+        && request.resource.data.changedBy == uid()
+        && request.resource.data.changedAt == request.time;
+      allow update, delete: if false;
     }
 
     // ── Branding kit requests (store admin → K&K) ──────────────────────────────

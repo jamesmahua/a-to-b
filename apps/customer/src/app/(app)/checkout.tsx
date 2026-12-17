@@ -124,7 +124,7 @@ export default function Checkout() {
   const { priced, grandTotalCents } = priceCart(orderable, config)
 
   async function handlePay() {
-    if (!profile || !suburb || !check) return
+    if (!profile || !suburb || !check || !config) return
     setFormError(null)
     setPlaceErrors([])
     if (line1.trim().length < 3) {
@@ -139,6 +139,7 @@ export default function Checkout() {
         customer: { uid: profile.uid, firstName: profile.firstName },
         deliveryAddress: { line1: line1.trim(), line2: line2.trim() || null, suburbId: suburb.id, suburbName: suburb.name },
         deliveryInstructions: instructions.trim() || null,
+        pricingVersion: config.version,
       })
       // Take the stores that worked out of the cart; failed ones stay so they can try again.
       for (const r of results) if (r.orderId) cart.removeStore(r.storeId)

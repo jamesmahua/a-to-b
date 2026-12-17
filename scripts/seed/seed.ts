@@ -272,6 +272,12 @@ async function main() {
   console.log(`Seeding ${real ? `REAL project "${projectId}"` : 'local emulators (demo-kk)'}…`)
 
   await db.doc('config/pricing').set({ ...DEFAULT_PRICING, updatedAt: now })
+  // Pricing history (v0.13.0): pricing restarts at version 1, so clear the old
+  // versions (history docs can't be overwritten through the app) and record v1.
+  const oldHistory = await db.collection('pricingHistory').get()
+  for (const d of oldHistory.docs) await d.ref.delete()
+  const { version, ...values } = DEFAULT_PRICING
+  await db.doc(`pricingHistory/${version}`).set({ version, ...values, changedBy: 'seed', changedByName: 'Seed', changedAt: now })
   const sb = db.batch()
   for (const s of SUBURBS) sb.set(db.doc(`suburbs/${slug(s.name)}`), s)
   await sb.commit()

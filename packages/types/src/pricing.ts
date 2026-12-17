@@ -22,6 +22,9 @@ export interface PricingConfig {
   /** Share of the delivery fee paid to the driver. 10000 = all of it. */
   driverDeliveryShareBps: number
   updatedAt: TimestampLike
+  /** Super admin who saved this version (v0.13.0). Missing on the seeded first version. */
+  updatedBy?: string | null
+  updatedByName?: string | null
 }
 
 /** Spec §3 defaults: ~12% markup, R15 service, R15 delivery, no commission. */
@@ -116,4 +119,69 @@ export function formatRand(cents: Cents): string {
   const randsText = rands.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
   const text = rest === 0 ? `R${randsText}` : `R${randsText}.${rest.toString().padStart(2, '0')}`
   return negative ? `-${text}` : text
+}
+
+// ── Pricing settings (spec §10.5 step 5, v0.13.0) ────────────────────────────
+
+/** The numbers super admin can edit. */
+export const PRICING_FIELDS = ['markupBps', 'serviceFeeCents', 'deliveryFeeCents', 'commissionBps', 'driverDeliveryShareBps'] as const
+export type PricingField = (typeof PRICING_FIELDS)[number]
+export type PricingValues = Pick<PricingConfig, PricingField>
+
+/** Allowed ranges (inclusive), matched in firestore.rules: change both together. */
+export const PRICING_LIMITS: Record<PricingField, { min: number; max: number }> = {
+  markupBps: { min: 0, max: 5000 }, // 0–50%
+  serviceFeeCents: { min: 0, max: 10000 }, // R0–R100
+  deliveryFeeCents: { min: 0, max: 20000 }, // R0–R200
+  commissionBps: { min: 0, max: 5000 }, // 0–50%
+  driverDeliveryShareBps: { min: 0, max: 10000 }, // 0–100%
+}
+
+export const PRICING_FIELD_LABELS: Record<PricingField, string> = {
+  markupBps: 'Markup on product prices',
+  serviceFeeCents: 'Service fee per order',
+  deliveryFeeCents: 'Delivery fee per order',
+  commissionBps: 'Commission from the store',
+  driverDeliveryShareBps: 'Driver’s share of the delivery fee',
+}
+
+/** Percent fields are stored in basis points; money fields in cents. */
+export const isPercentField = (f: PricingField): boolean => f.endsWith('Bps')
+
+/** How a value reads on screen: "12%" or "R15". */
+export function formatPricingValue(field: PricingField, value: number): string {
+  if (!isPercentField(field)) return formatRand(value)
+  const pct = value / 100
+  return `${Number.isInteger(pct) ? pct : pct.toFixed(2).replace(/0+$/, '')}%`
+}
+
+/** Out-of-range or non-whole values, by field, in plain words. Empty = fine. */
+export function pricingProblems(values: PricingValues): Partial<Record<PricingField, string>> {
+  const problems: Partial<Record<PricingField, string>> = {}
+  for (const f of PRICING_FIELDS) {
+    const v = values[f]
+    const { min, max } = PRICING_LIMITS[f]
+    if (!Number.isInteger(v) || v < min || v > max) {
+      problems[f] = `Use ${formatPricingValue(f, min)} to ${formatPricingValue(f, max)}.`
+    }
+  }
+  return problems
+}
+
+/** "Service fee per order: R15 → R12" for each value that changed. */
+export function pricingChanges(before: PricingValues, after: PricingValues): string[] {
+  return PRICING_FIELDS.filter((f) => before[f] !== after[f]).map(
+    (f) => `${PRICING_FIELD_LABELS[f]}: ${formatPricingValue(f, before[f])} → ${formatPricingValue(f, after[f])}`,
+  )
+}
+
+/** The sample basket the settings screen prices before and after: R150 at store prices, 1 item. */
+export const SAMPLE_BASKET_CENTS = 15000
+
+/** One version of the pricing, kept in pricingHistory/{version} so every change can be traced. */
+export interface PricingHistoryEntry extends PricingValues {
+  version: number
+  changedBy: string
+  changedByName: string
+  changedAt: TimestampLike
 }

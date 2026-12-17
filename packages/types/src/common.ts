@@ -39,6 +39,7 @@ export const COLLECTIONS = {
   suburbs: 'suburbs',
   config: 'config',
   brandingRequests: 'brandingRequests',
+  pricingHistory: 'pricingHistory', // one doc per pricing version (v0.13.0)
 } as const
 
 /** Document ids inside the `config` collection. */

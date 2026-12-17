@@ -9,14 +9,12 @@ export interface Section {
   label: string
 }
 
-/**
- * The sections in the header. Branding and Settings join this list as they're
- * built (spec §10.5 steps 5–6).
- */
+/** The sections in the header (spec §10.5). Branding joins this list in step 6. */
 export const SECTIONS: Section[] = [
   { href: '/', label: 'Dispatch' },
   { href: '/drivers', label: 'Drivers' },
   { href: '/stores', label: 'Stores' },
+  { href: '/settings', label: 'Settings' },
 ]
 
 /** Which section a path belongs to ("/drivers/abc" → "/drivers"). */

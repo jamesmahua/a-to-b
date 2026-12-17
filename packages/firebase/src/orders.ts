@@ -62,6 +62,19 @@ export interface PlaceOrderInput {
   tipCents?: number
   /** Shared by all orders from one checkout. Use `newBasketId()` once per checkout. */
   basketId: string
+  /**
+   * The pricing version the customer saw their totals with (v0.13.0). If the
+   * fees changed since, the order isn't placed (PricingChangedError), so nobody
+   * is charged a total they didn't see.
+   */
+  expectedPricingVersion?: number
+}
+
+export class PricingChangedError extends Error {
+  constructor() {
+    super('The fees changed while you were checking out.')
+    this.name = 'PricingChangedError'
+  }
 }
 
 export async function getPricingConfig(): Promise<PricingConfig> {
@@ -85,6 +98,9 @@ export async function placeOrder(input: PlaceOrderInput): Promise<string> {
   }
 
   const config = await getPricingConfig()
+  if (input.expectedPricingVersion !== undefined && input.expectedPricingVersion !== config.version) {
+    throw new PricingChangedError()
+  }
   const tipCents = input.tipCents ?? 0
   const pricing = calculateOrderPricing(
     input.lines.map((l) => ({ basePriceCents: l.product.basePriceCents, quantity: l.quantity })),

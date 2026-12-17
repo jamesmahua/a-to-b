@@ -7,7 +7,7 @@
  *    `basketId`), then marks it paid with the demo payment.
  */
 import { getDoc } from 'firebase/firestore'
-import { newBasketId, payOrderDemo, placeOrder, productRef, storeRef } from '@repo/firebase'
+import { PricingChangedError, newBasketId, payOrderDemo, placeOrder, productRef, storeRef } from '@repo/firebase'
 import type { Address, Cents, Store, UserProfile } from '@repo/types'
 import type { CartGroup } from './cart'
 import { storeProblem } from './catalogue-logic'
@@ -77,6 +77,8 @@ export interface PlaceBasketInput {
   customer: Pick<UserProfile, 'uid' | 'firstName'>
   deliveryAddress: Address
   deliveryInstructions: string | null
+  /** The pricing version the totals on screen were worked out with. */
+  pricingVersion: number
 }
 
 export interface PlaceResult {
@@ -113,15 +115,19 @@ export async function placeBasket(input: PlaceBasketInput): Promise<{ basketId: 
         deliveryAddress: input.deliveryAddress,
         deliveryInstructions: input.deliveryInstructions,
         basketId,
+        expectedPricingVersion: input.pricingVersion,
       })
       await payOrderDemo({ id: orderId, status: 'awaiting_payment' })
       results.push({ storeId: store.id, storeName: store.name, orderId, error: null })
-    } catch {
+    } catch (e) {
       results.push({
         storeId: store.id,
         storeName: store.name,
         orderId: null,
-        error: `We couldn’t place your order with ${store.name}. Its items are still in your cart.`,
+        error:
+          e instanceof PricingChangedError
+            ? `Our fees changed a moment ago, so we didn’t place your order with ${store.name}. Check the new total and place it again.`
+            : `We couldn’t place your order with ${store.name}. Its items are still in your cart.`,
       })
     }
   }
