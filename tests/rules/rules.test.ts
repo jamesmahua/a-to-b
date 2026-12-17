@@ -836,6 +836,20 @@ describe('brandingRequests', () => {
     await assertFails(updateDoc(doc(as('admin'), 'brandingRequests/r1'), { quantity: 50, updatedAt: serverTimestamp() }))
     await assertFails(deleteDoc(doc(as('admin'), 'brandingRequests/r1')))
   })
+
+  it('super admin can add a short note the store reads (v0.13.0)', async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, 'brandingRequests/r1'), { ...request(), createdAt: now, updatedAt: now })
+    })
+    const ref = (who: string) => doc(as(who), 'brandingRequests/r1')
+    await assertSucceeds(
+      updateDoc(ref('admin'), { status: 'quoted', adminNote: 'Quote sent by email', updatedByName: 'Tumi', updatedAt: serverTimestamp() }),
+    )
+    await assertSucceeds(getDoc(ref('storeAdmin')))
+    await assertFails(updateDoc(ref('admin'), { adminNote: 'x'.repeat(301), updatedAt: serverTimestamp() }))
+    await assertFails(updateDoc(ref('admin'), { adminNote: 'no timestamp' }))
+    await assertFails(updateDoc(ref('storeAdmin'), { adminNote: 'mine', updatedAt: serverTimestamp() }))
+  })
 })
 
 // ── Store registration (v0.12.0) ─────────────────────────────────────────────

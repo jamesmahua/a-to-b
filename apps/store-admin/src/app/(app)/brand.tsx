@@ -143,6 +143,7 @@ export default function Brand() {
                   {r.createdAt ? formatClock(r.createdAt.toDate()) : 'Sending…'}
                   {r.note ? ` · ${r.note}` : ''}
                 </AppText>
+                {r.adminNote ? <AppText variant="small">Klick&Kolleka: {r.adminNote}</AppText> : null}
               </View>
               <AppText variant="small" style={{ maxWidth: 160, textAlign: 'right' }}>
                 {BRANDING_REQUEST_STATUS_LABELS[r.status]}

@@ -4,12 +4,13 @@ import { Slot } from 'expo-router'
 import { RequireRole } from '@repo/app-shell'
 import { ArrivalToast } from '../../components/ArrivalToast'
 import { ApplicationsProvider, useApplications } from '../../lib/applications'
+import { BrandingProvider } from '../../lib/branding-context'
 import { adminTitle } from '../../lib/sections'
 import { StoresProvider, useStores } from '../../lib/stores-context'
 
 /**
  * Everything inside (app)/ needs a logged-in super_admin. The driver
- * applications and stores listeners live here so every section shares them
+ * applications, stores and branding listeners live here so every section shares them
  * (header counts, browser tab title, new-application toast).
  */
 export default function ProtectedLayout() {
@@ -17,11 +18,13 @@ export default function ProtectedLayout() {
     <RequireRole>
       <ApplicationsProvider>
         <StoresProvider>
-          <TabTitle />
-          <View style={{ flex: 1 }}>
-            <Slot />
-            <ArrivalToast />
-          </View>
+          <BrandingProvider>
+            <TabTitle />
+            <View style={{ flex: 1 }}>
+              <Slot />
+              <ArrivalToast />
+            </View>
+          </BrandingProvider>
         </StoresProvider>
       </ApplicationsProvider>
     </RequireRole>

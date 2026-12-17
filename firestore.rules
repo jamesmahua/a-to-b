@@ -223,10 +223,14 @@ service cloud.firestore {
         && n().createdAt == request.time
         && n().updatedAt == request.time;
 
-      // Only Klick&Kolleka moves a request on (price sent, printing, delivered).
+      // Only Klick&Kolleka moves a request on (price sent, printing, delivered),
+      // optionally with a short note the store reads (v0.13.0).
       allow update: if isSuperAdmin()
-        && changedOnly(['status', 'updatedAt'])
-        && n().status in ['requested', 'quoted', 'in_print', 'delivered', 'cancelled'];
+        && changedOnly(['status', 'adminNote', 'updatedByName', 'updatedAt'])
+        && n().status in ['requested', 'quoted', 'in_print', 'delivered', 'cancelled']
+        && (n().get('adminNote', null) == null || (n().adminNote is string && n().adminNote.size() <= 300))
+        && (n().get('updatedByName', null) == null || isNonEmptyString(n().updatedByName, 60))
+        && n().updatedAt == request.time;
 
       allow delete: if false;
     }

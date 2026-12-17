@@ -95,3 +95,16 @@ describe('store approvals', () => {
     expect(hints).toHaveLength(3)
   })
 })
+
+describe('branding follow-up', () => {
+  it('every status has a way forward or back, with labels', async () => {
+    const b = await import('./branding')
+    for (const st of b.BRANDING_REQUEST_STATUSES) {
+      expect(b.BRANDING_NEXT[st].length).toBeGreaterThan(0)
+      expect(b.BRANDING_ADMIN_STATUS_LABELS[st]).toBeTruthy()
+      for (const next of b.BRANDING_NEXT[st]) expect(next).not.toBe(st)
+    }
+    expect(b.isBrandingOpen('quoted')).toBe(true)
+    expect(b.isBrandingOpen('delivered')).toBe(false)
+  })
+})
