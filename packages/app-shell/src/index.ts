@@ -5,5 +5,6 @@
 export { RootLayout } from './RootLayout'
 export { LoginScreen } from './LoginScreen'
 export { RegisterScreen } from './RegisterScreen'
-export { RequireRole, FullScreenSpinner, webUrlForRole, safeNextPath, withNext } from './RequireRole'
+export { RequireRole, FullScreenSpinner, webUrlForRole } from './RequireRole'
+export { safeNextPath, withNext, signedOutRoute, canSelfSignUp, signUpCopy, SIGN_UP_FIRST } from './routes'
 export { HomePlaceholder } from './HomePlaceholder'

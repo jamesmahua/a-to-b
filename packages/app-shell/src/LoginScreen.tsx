@@ -1,14 +1,14 @@
 import { useState } from 'react'
 import { Platform } from 'react-native'
-import { Link, useLocalSearchParams, useRouter } from 'expo-router'
+import { Redirect, useLocalSearchParams, useRouter } from 'expo-router'
 import { ROLE_APPS } from '@repo/types'
 import { friendlyAuthError, sendPasswordReset, signInWithEmail, signInWithGoogle, useAuth } from '@repo/firebase'
-import { safeNextPath, withNext } from './RequireRole'
+import { canSelfSignUp, safeNextPath, withNext } from './routes'
 import { AppText, Button, Card, Notice, Screen, Stack, TextField } from '@repo/ui'
 
 /** The same login screen in all four apps. Each app's role decides the title. */
 export function LoginScreen() {
-  const { appRole } = useAuth()
+  const { appRole, access } = useAuth()
   const router = useRouter()
   const { next } = useLocalSearchParams<{ next?: string }>()
   const afterLogin = safeNextPath(next)
@@ -18,7 +18,7 @@ export function LoginScreen() {
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
-  const canSignUp = appRole !== 'super_admin'
+  const canSignUp = canSelfSignUp(appRole)
 
   async function handleLogin() {
     setError(null)
@@ -67,6 +67,9 @@ export function LoginScreen() {
     }
   }
 
+  // Already logged in to this app (e.g. an old link or the back button): carry on.
+  if (access === 'allowed') return <Redirect href={afterLogin} />
+
   return (
     <Screen centered maxWidth={420}>
       <Stack gap={1}>
@@ -105,12 +108,16 @@ export function LoginScreen() {
       </Card>
 
       {canSignUp ? (
-        <AppText variant="small" center>
-          New here?{' '}
-          <Link href={withNext('/register', afterLogin)} style={{ fontWeight: '700', textDecorationLine: 'underline' }}>
-            Create an account
-          </Link>
-        </AppText>
+        <Stack gap={2}>
+          <AppText variant="small" center>
+            New here?
+          </AppText>
+          <Button
+            label="Create an account"
+            variant="secondary"
+            onPress={() => router.replace(withNext('/register', afterLogin))}
+          />
+        </Stack>
       ) : null}
     </Screen>
   )

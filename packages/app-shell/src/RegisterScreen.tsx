@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { Link, useLocalSearchParams, useRouter } from 'expo-router'
-import { ROLE_APPS, ROLE_LABELS } from '@repo/types'
+import { Link, Redirect, useLocalSearchParams, useRouter } from 'expo-router'
+import { ROLE_APPS } from '@repo/types'
 import { friendlyAuthError, useAuth } from '@repo/firebase'
-import { safeNextPath, withNext } from './RequireRole'
+import { canSelfSignUp, safeNextPath, signUpCopy, withNext } from './routes'
 import { AppText, Button, Card, Checkbox, Notice, Screen, Stack, TextField } from '@repo/ui'
 
 /**
@@ -10,7 +10,7 @@ import { AppText, Button, Card, Checkbox, Notice, Screen, Stack, TextField } fro
  * account, and so on. Super admins can't sign up (seed script or another super admin).
  */
 export function RegisterScreen() {
-  const { appRole, signUp } = useAuth()
+  const { appRole, access, signUp } = useAuth()
   const router = useRouter()
   const { next } = useLocalSearchParams<{ next?: string }>()
   const afterLogin = safeNextPath(next)
@@ -24,7 +24,7 @@ export function RegisterScreen() {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
-  if (appRole === 'super_admin') {
+  if (!canSelfSignUp(appRole)) {
     return (
       <Screen centered maxWidth={420}>
         <Notice>Super admin accounts are set up by another super admin.</Notice>
@@ -32,6 +32,11 @@ export function RegisterScreen() {
       </Screen>
     )
   }
+
+  // Already logged in to this app (e.g. a shared sign-up link): go straight on.
+  if (access === 'allowed') return <Redirect href={afterLogin} />
+
+  const copy = signUpCopy(appRole)
 
   async function handleRegister() {
     setError(null)
@@ -65,11 +70,12 @@ export function RegisterScreen() {
           {ROLE_APPS[appRole].appName}
         </AppText>
         <AppText variant="small" center>
-          Create your {ROLE_LABELS[appRole].toLowerCase()} account
+          Click it. Get it.
         </AppText>
       </Stack>
 
       <Card>
+        <AppText variant="heading">{copy.heading}</AppText>
         <TextField label="Full name" value={displayName} onChangeText={setDisplayName} autoComplete="name" />
         <TextField
           label="Email"
@@ -87,7 +93,7 @@ export function RegisterScreen() {
           keyboardType="phone-pad"
           inputMode="tel"
           autoComplete="tel"
-          hint="So we can SMS you about orders."
+          hint={copy.phoneHint}
         />
         <TextField label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="new-password" />
         <TextField label="Confirm password" value={confirm} onChangeText={setConfirm} secureTextEntry autoComplete="new-password" />
@@ -107,12 +113,12 @@ export function RegisterScreen() {
         <Button label="Create account" onPress={handleRegister} loading={busy} />
       </Card>
 
-      <AppText variant="small" center>
-        Already have an account?{' '}
-        <Link href={withNext('/login', afterLogin)} style={{ fontWeight: '700', textDecorationLine: 'underline' }}>
-          Log in
-        </Link>
-      </AppText>
+      <Stack gap={2}>
+        <AppText variant="small" center>
+          Already have an account?
+        </AppText>
+        <Button label="Log in" variant="secondary" onPress={() => router.replace(withNext('/login', afterLogin))} />
+      </Stack>
     </Screen>
   )
 }
