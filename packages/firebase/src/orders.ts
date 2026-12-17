@@ -301,6 +301,30 @@ export const watchStoreOrders = (storeId: string, statuses: OrderStatus[], onDat
     onError,
   )
 
+/**
+ * Store admin's order history: every order of the store created in [since, until),
+ * newest first, live. Uses the existing (storeId, timestamps.createdAt desc) index.
+ * `until` null = up to now. The screen filters out orders the store never saw.
+ */
+export const watchStoreOrderHistory = (
+  storeId: string,
+  range: { since: Date; until: Date | null; max: number },
+  onData: Listener,
+  onError?: ErrorListener,
+) =>
+  listen(
+    query(
+      ordersCol(),
+      where('storeId', '==', storeId),
+      where('timestamps.createdAt', '>=', range.since),
+      ...(range.until ? [where('timestamps.createdAt', '<', range.until)] : []),
+      orderBy('timestamps.createdAt', 'desc'),
+      limit(range.max),
+    ),
+    onData,
+    onError,
+  )
+
 /** Customer's orders, newest first. */
 export const watchCustomerOrders = (customerUid: string, onData: Listener, onError?: ErrorListener) =>
   listen(

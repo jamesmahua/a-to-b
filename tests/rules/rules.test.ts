@@ -19,6 +19,8 @@ import {
   collection,
   query,
   where,
+  orderBy,
+  limit,
   setDoc,
   updateDoc,
   deleteDoc,
@@ -447,6 +449,22 @@ describe('order lifecycle', () => {
     await assertSucceeds(getDocs(q))
     const all = query(collection(as('storeAdmin'), 'orders'))
     await assertFails(getDocs(all))
+  })
+
+  it('store admin can list their order history by date, not another store’s', async () => {
+    await put({ status: 'delivered' })
+    const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
+    const history = (who: string, storeId: string) =>
+      query(
+        collection(as(who), 'orders'),
+        where('storeId', '==', storeId),
+        where('timestamps.createdAt', '>=', since),
+        orderBy('timestamps.createdAt', 'desc'),
+        limit(100),
+      )
+    await assertSucceeds(getDocs(history('storeAdmin', 'store1')))
+    await assertFails(getDocs(history('otherStoreAdmin', 'store1')))
+    await assertFails(getDocs(history('customer', 'store1')))
   })
 })
 
