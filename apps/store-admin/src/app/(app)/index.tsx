@@ -7,7 +7,9 @@ import { BoardHeader } from '../../components/BoardHeader'
 import { BoardOrderCard } from '../../components/BoardOrderCard'
 import { DeclineSheet } from '../../components/DeclineSheet'
 import { BOARD_STATUSES, BOARD_TABS, boardActionError, groupByTab, tabLabel, type BoardTab } from '../../lib/board'
+import { playChime } from '../../lib/chime'
 import { useMyStore, useNow } from '../../lib/hooks'
+import { useOrderAlert } from '../../lib/useOrderAlert'
 
 const EMPTY_TEXT: Record<BoardTab, string> = {
   new: 'No new orders right now. Keep this page open: new orders appear here by themselves.',
@@ -41,6 +43,10 @@ export default function OrdersBoard() {
   }, [storeId])
 
   const groups = useMemo(() => groupByTab(orders ?? []), [orders])
+
+  // New-order alert: chime, vibration and "(2) New orders" in the tab title.
+  const pendingIds = useMemo(() => (orders ? groups.new.map((o) => o.id) : null), [orders, groups])
+  const alert = useOrderAlert(pendingIds, myStore.status === 'ready' ? myStore.store.name : null)
 
   const confirmDecline = async (reason: RejectReason) => {
     if (!declining) return
@@ -81,6 +87,15 @@ export default function OrdersBoard() {
     <View style={{ flex: 1 }}>
       <BoardHeader store={store} />
       <Screen maxWidth={640}>
+        {alert.needsTap ? (
+          <Card>
+            <AppText variant="label">Turn on order sounds</AppText>
+            <AppText variant="small">
+              Your browser plays sounds only after you tap the page once. Tap below so new orders ring.
+            </AppText>
+            <Button label="Turn on sounds" variant="secondary" onPress={() => playChime()} />
+          </Card>
+        ) : null}
         {store.approval !== 'approved' ? (
           <Notice tone="info">
             Your store is waiting for approval from Klick&Kolleka. Customers can’t see it yet.
