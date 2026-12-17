@@ -5,6 +5,7 @@ import type { PricingConfig, Product } from '@repo/types'
 import { AppText, Card, ChipTabs, Notice, Screen, theme } from '@repo/ui'
 import { PriceSheet } from '../../components/PriceSheet'
 import { ProductStockRow } from '../../components/ProductStockRow'
+import { RegisterStoreCard } from '../../components/RegisterStoreCard'
 import { ScreenHeader } from '../../components/ScreenHeader'
 import { useMyStore } from '../../lib/hooks'
 import { groupProducts, stockSummary } from '../../lib/products'
@@ -48,7 +49,7 @@ export default function Products() {
     <View style={{ flex: 1 }}>
       <ScreenHeader title="Products" />
       <Screen maxWidth={640}>
-        {myStore.status === 'no_store' ? <Notice tone="info">Your account isn’t linked to a store yet.</Notice> : null}
+        {myStore.status === 'no_store' ? <RegisterStoreCard /> : null}
         {myStore.status === 'error' || loadError ? (
           <Notice tone="danger">{loadError ?? 'We couldn’t load your store. Check your connection.'}</Notice>
         ) : null}

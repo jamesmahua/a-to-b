@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, Redirect, useLocalSearchParams, useRouter } from 'expo-router'
 import { ROLE_APPS } from '@repo/types'
 import { friendlyAuthError, useAuth } from '@repo/firebase'
-import { canSelfSignUp, safeNextPath, signUpCopy, withNext } from './routes'
+import { afterSignUpPath, canSelfSignUp, safeNextPath, signUpCopy, withNext } from './routes'
 import { AppText, Button, Card, Checkbox, Notice, Screen, Stack, TextField } from '@repo/ui'
 
 /**
@@ -14,6 +14,8 @@ export function RegisterScreen() {
   const router = useRouter()
   const { next } = useLocalSearchParams<{ next?: string }>()
   const afterLogin = safeNextPath(next)
+  // Store accounts go on to register their store (afterSignUpPath).
+  const afterSignUp = afterSignUpPath(appRole, afterLogin)
   const [displayName, setDisplayName] = useState('')
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
@@ -34,7 +36,7 @@ export function RegisterScreen() {
   }
 
   // Already logged in to this app (e.g. a shared sign-up link): go straight on.
-  if (access === 'allowed') return <Redirect href={afterLogin} />
+  if (access === 'allowed') return <Redirect href={afterSignUp} />
 
   const copy = signUpCopy(appRole)
 
@@ -55,7 +57,7 @@ export function RegisterScreen() {
         acceptedTerms,
         marketingOptIn,
       })
-      router.replace(afterLogin)
+      router.replace(afterSignUp)
     } catch (e) {
       setError(friendlyAuthError(e))
     } finally {

@@ -4,6 +4,7 @@ import { rejectOrder, signOut, watchStoreOrders } from '@repo/firebase'
 import type { Order, RejectReason } from '@repo/types'
 import { AppText, Button, Card, ChipTabs, Notice, Screen, theme } from '@repo/ui'
 import { BoardHeader } from '../../components/BoardHeader'
+import { RegisterStoreCard } from '../../components/RegisterStoreCard'
 import { BoardOrderCard } from '../../components/BoardOrderCard'
 import { DeclineSheet } from '../../components/DeclineSheet'
 import { BOARD_STATUSES, BOARD_TABS, boardActionError, groupByTab, tabLabel, type BoardTab } from '../../lib/board'
@@ -64,15 +65,7 @@ export default function OrdersBoard() {
     return (
       <Screen centered maxWidth={480}>
         {myStore.status === 'loading' ? <ActivityIndicator color={theme.color.textStrong} /> : null}
-        {myStore.status === 'no_store' ? (
-          <Card>
-            <AppText variant="heading">No store linked yet</AppText>
-            <AppText>
-              Your account isn’t connected to a store. Once Klick&Kolleka has set up your store, your orders will show here.
-            </AppText>
-            <Button label="Log out" variant="secondary" onPress={() => signOut()} />
-          </Card>
-        ) : null}
+        {myStore.status === 'no_store' ? <RegisterStoreCard showLogOut /> : null}
         {myStore.status === 'error' ? (
           <Notice tone="danger">We couldn’t load your store. Check your connection and refresh.</Notice>
         ) : null}

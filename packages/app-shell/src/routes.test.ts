@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canSelfSignUp, safeNextPath, signUpCopy, signedOutRoute, withNext } from './routes'
+import { afterSignUpPath, canSelfSignUp, safeNextPath, signUpCopy, signedOutRoute, withNext } from './routes'
 
 describe('safeNextPath', () => {
   it('keeps paths inside the app', () => {
@@ -60,5 +60,21 @@ describe('sign-up per app', () => {
     expect(signUpCopy('driver').heading).toBe('Create your driver account')
     expect(signUpCopy('store_admin').heading).toBe('Create your store account')
     expect(signUpCopy('customer').heading).toBe('Create your account')
+  })
+})
+
+describe('store registration entry points (v0.12.0)', () => {
+  it('sends logged-out visitors to /setup to sign up first, and back again', () => {
+    expect(signedOutRoute('store_admin', '/setup')).toBe('/register?next=%2Fsetup')
+    // Other store pages still open on log in
+    expect(signedOutRoute('store_admin', '/products')).toBe('/login?next=%2Fproducts')
+  })
+
+  it('sends new store accounts to the registration form after sign-up', () => {
+    expect(afterSignUpPath('store_admin', '/')).toBe('/setup')
+    expect(afterSignUpPath('store_admin', '/brand')).toBe('/brand')
+    expect(afterSignUpPath('driver', '/')).toBe('/')
+    expect(afterSignUpPath('driver', '/apply')).toBe('/apply')
+    expect(afterSignUpPath('customer', '/')).toBe('/')
   })
 })

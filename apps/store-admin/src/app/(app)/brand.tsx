@@ -14,6 +14,7 @@ import { AppText, Button, Card, ChipTabs, Notice, Screen, theme } from '@repo/ui
 import { BrandMockup } from '../../components/brand/Mockups'
 import { RequestSheet } from '../../components/brand/RequestSheet'
 import { StorePreview } from '../../components/brand/StorePreview'
+import { RegisterStoreCard } from '../../components/RegisterStoreCard'
 import { ScreenHeader } from '../../components/ScreenHeader'
 import { customerStoreUrl, menuSections, printableUrl } from '../../lib/brand'
 import { useMyStore } from '../../lib/hooks'
@@ -66,7 +67,7 @@ export default function Brand() {
         <ScreenHeader title="Your brand" />
         <Screen maxWidth={640}>
           {myStore.status === 'loading' ? <ActivityIndicator color={theme.color.textStrong} /> : null}
-          {myStore.status === 'no_store' ? <Notice tone="info">Your account isn’t linked to a store yet.</Notice> : null}
+          {myStore.status === 'no_store' ? <RegisterStoreCard /> : null}
           {myStore.status === 'error' ? <Notice tone="danger">We couldn’t load your store. Check your connection.</Notice> : null}
         </Screen>
       </View>

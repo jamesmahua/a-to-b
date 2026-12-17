@@ -27,6 +27,19 @@ export function withNext(path: string, next: string): string {
 export const SIGN_UP_FIRST: Partial<Record<Role, readonly string[]>> = {
   // "Apply to drive" on the landing page, WhatsApp and QR codes all point here.
   driver: ['/apply'],
+  // "Register your store": shared links, the landing page and sales visits point here.
+  store_admin: ['/setup'],
+}
+
+/**
+ * Where to go after signing up when no `next` was given. A new store account
+ * has nothing to run until it registers a store, so it goes straight to the
+ * registration form; everyone else goes home. Also used when someone already
+ * logged in opens a shared sign-up link (e.g. /store/register).
+ */
+export function afterSignUpPath(appRole: Role, next: string): string {
+  if (next !== '/') return next
+  return appRole === 'store_admin' ? '/setup' : '/'
 }
 
 /** Where a logged-out visitor to `path` is sent, keeping `next` so they come back. */
@@ -47,7 +60,10 @@ export function signUpCopy(appRole: Role): { heading: string; phoneHint: string 
     case 'driver':
       return { heading: 'Create your driver account', phoneHint: 'So we can reach you about your application and jobs.' }
     case 'store_admin':
-      return { heading: 'Create your store account', phoneHint: 'So we can reach you about your store and orders.' }
+      return {
+        heading: 'Create your store account',
+        phoneHint: 'So we can reach you about your store and orders. Next, you’ll tell us about your store.',
+      }
     default:
       return { heading: 'Create your account', phoneHint: 'So we can SMS you about orders.' }
   }
