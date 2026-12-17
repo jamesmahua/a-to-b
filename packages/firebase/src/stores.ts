@@ -61,7 +61,8 @@ export async function registerStore(uid: string, input: StoreRegistrationInput):
 
 /**
  * Edits a registration while it's still pending (the rules refuse it once
- * K&K has decided). If the store type changed, the starting categories follow,
+ * K&K has approved). With `resend`, fixes a rejected store and sends it for
+ * approval again: back to pending (v0.13.0). If the store type changed, the starting categories follow,
  * since no products can exist yet. Re-accepts the terms if the store agreed to
  * an older version (or none).
  */
@@ -69,10 +70,11 @@ export function updateStoreRegistration(
   uid: string,
   storeId: string,
   input: StoreRegistrationInput,
-  opts: { verticalChanged: boolean; acceptTerms: boolean },
+  opts: { verticalChanged: boolean; acceptTerms: boolean; resend?: boolean },
 ): Promise<void> {
   return updateDoc(storeRef(storeId), {
     ...profileFields(input),
+    ...(opts.resend ? { approval: 'pending' } : {}),
     ...(opts.verticalChanged ? { categories: DEFAULT_STORE_CATEGORIES[input.vertical] } : {}),
     ...(opts.acceptTerms
       ? { vendorTerms: { version: STORE_VENDOR_TERMS_VERSION, acceptedAt: serverTimestamp(), acceptedByUid: uid } }

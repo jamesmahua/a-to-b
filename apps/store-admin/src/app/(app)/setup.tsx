@@ -3,7 +3,15 @@ import { ActivityIndicator, Pressable, StyleSheet, Switch, View } from 'react-na
 import { Redirect, useRouter } from 'expo-router'
 import { getDocs, query, where } from 'firebase/firestore'
 import { registerStore, suburbsCol, updateStoreRegistration, useAuth } from '@repo/firebase'
-import { MAX_DELIVERY_SUBURBS, STORE_DESCRIPTION_MAX, STORE_VENDOR_TERMS_VERSION, WEEKDAYS, type Suburb, type Weekday } from '@repo/types'
+import {
+  MAX_DELIVERY_SUBURBS,
+  STORE_DESCRIPTION_MAX,
+  STORE_VENDOR_TERMS_VERSION,
+  WEEKDAYS,
+  canEditRegistration,
+  type Suburb,
+  type Weekday,
+} from '@repo/types'
 import { AppText, Button, Card, Checkbox, Notice, Screen, TextField, theme } from '@repo/ui'
 import { ChoiceChips } from '../../components/ChoiceChips'
 import { ScreenHeader } from '../../components/ScreenHeader'
@@ -27,14 +35,16 @@ import {
  * Register your store (spec §10.3, v0.12.0). URL: /setup
  * New: sends the store for approval and links it to the account in one go.
  * Pending: the same form, prefilled, to fix anything before K&K decides.
- * Approved or decided: back to the board (the rules refuse edits anyway).
+ * Rejected: the same form with K&K's note on top, to fix and send again (v0.13.0).
+ * Approved or suspended: back to the board (the rules refuse edits anyway).
  */
 export default function Setup() {
   const router = useRouter()
   const { user } = useAuth()
   const myStore = useMyStore()
   const store = myStore.status === 'ready' ? myStore.store : null
-  const editing = store?.approval === 'pending'
+  const editing = !!store && canEditRegistration(store.approval)
+  const resending = store?.approval === 'rejected'
 
   const [form, setForm] = useState<RegisterForm>(emptyForm)
   const [errors, setErrors] = useState<RegisterErrors>({})
@@ -98,6 +108,7 @@ export default function Setup() {
         await updateStoreRegistration(user.uid, store.id, input, {
           verticalChanged: store.vertical !== input.vertical,
           acceptTerms: termsRequired,
+          resend: resending,
         })
       } else {
         await registerStore(user.uid, input)
@@ -119,12 +130,15 @@ export default function Setup() {
 
   return (
     <View style={{ flex: 1 }}>
-      <ScreenHeader title={editing ? 'Edit your store details' : 'Register your store'} />
+      <ScreenHeader title={resending ? 'Fix and send again' : editing ? 'Edit your store details' : 'Register your store'} />
       <Screen maxWidth={640}>
+        {resending && store?.approvalNote ? <Notice tone="info">{store.approvalNote}</Notice> : null}
         <AppText>
-          {editing
-            ? 'You can change anything until we’ve reviewed your store.'
-            : 'Tell us about your store. We’ll check your details, help you add your products and get you selling.'}
+          {resending
+            ? 'Update what needs fixing, then send your store to us again.'
+            : editing
+              ? 'You can change anything until we’ve reviewed your store.'
+              : 'Tell us about your store. We’ll check your details, help you add your products and get you selling.'}
         </AppText>
 
         {/* About your store */}
@@ -326,7 +340,7 @@ export default function Setup() {
         ) : null}
 
         {saveError ? <Notice tone="danger">{saveError}</Notice> : null}
-        <Button label={editing ? 'Save changes' : 'Send for approval'} loading={saving} onPress={submit} />
+        <Button label={resending ? 'Send again' : editing ? 'Save changes' : 'Send for approval'} loading={saving} onPress={submit} />
         {!editing ? (
           <AppText variant="small" center>
             We don’t ask for ID numbers or bank details here. We’ll ask for banking details later, when it’s time to pay you.

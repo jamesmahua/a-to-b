@@ -1,8 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Platform } from 'react-native'
 import { watchDriverApplications } from '@repo/firebase'
 import type { Driver } from '@repo/types'
-import { adminTitle, newArrivals, waitingApplications } from './sections'
+import { newArrivals, waitingApplications } from './sections'
 
 interface ApplicationsState {
   /** Applications waiting for a decision (`applied` + `in_review`); null while loading. */
@@ -19,8 +18,8 @@ const ApplicationsContext = createContext<ApplicationsState | null>(null)
 
 /**
  * One live listener on driver applications for the whole admin app, so the
- * Drivers count in the header, the browser tab title and the "new application"
- * toast all agree, whichever section is open. Lives inside RequireRole, so it
+ * Drivers count in the header, the browser tab title (TabTitle in the layout)
+ * and the "new application" toast all agree, whichever section is open. Lives inside RequireRole, so it
  * only runs for a logged-in super admin.
  */
 export function ApplicationsProvider({ children }: { children: ReactNode }) {
@@ -46,12 +45,6 @@ export function ApplicationsProvider({ children }: { children: ReactNode }) {
 
   const waitingCount = applications ? waitingApplications(applications).length : 0
   const checkingCount = applications ? applications.filter((d) => d.approval === 'in_review').length : 0
-
-  // Browser only: "(2) K&K Admin" in the tab, so a waiting application shows
-  // even when the admin is on another tab.
-  useEffect(() => {
-    if (Platform.OS === 'web' && typeof document !== 'undefined') document.title = adminTitle(waitingCount)
-  }, [waitingCount])
 
   const value = useMemo<ApplicationsState>(
     () => ({ applications, waitingCount, checkingCount, error, arrivals, dismissArrivals: () => setArrivals([]) }),

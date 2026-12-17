@@ -5,12 +5,14 @@ import type { Order, RejectReason } from '@repo/types'
 import { AppText, Button, Card, ChipTabs, Notice, Screen, theme } from '@repo/ui'
 import { BoardHeader } from '../../components/BoardHeader'
 import { RegisterStoreCard } from '../../components/RegisterStoreCard'
+import { StoreNotApproved } from '../../components/StoreNotApproved'
 import { WaitingForApproval } from '../../components/WaitingForApproval'
 import { BoardOrderCard } from '../../components/BoardOrderCard'
 import { DeclineSheet } from '../../components/DeclineSheet'
 import { BOARD_STATUSES, BOARD_TABS, boardActionError, groupByTab, tabLabel, type BoardTab } from '../../lib/board'
 import { playChime } from '../../lib/chime'
 import { useMyStore, useNow } from '../../lib/hooks'
+import { showApprovedWelcome } from '../../lib/register'
 import { useOrderAlert } from '../../lib/useOrderAlert'
 
 const EMPTY_TEXT: Record<BoardTab, string> = {
@@ -78,12 +80,13 @@ export default function OrdersBoard() {
   const list = groups[tab]
 
   // Registered but not yet approved: show what they sent and what's next, no order tabs.
-  if (store.approval === 'pending') {
+  // Rejected (v0.13.0): K&K's reason and "Fix and send again".
+  if (store.approval === 'pending' || store.approval === 'rejected') {
     return (
       <View style={{ flex: 1 }}>
         <BoardHeader store={store} />
         <Screen maxWidth={640}>
-          <WaitingForApproval store={store} />
+          {store.approval === 'pending' ? <WaitingForApproval store={store} /> : <StoreNotApproved store={store} />}
         </Screen>
       </View>
     )
@@ -107,7 +110,14 @@ export default function OrdersBoard() {
             Your store isn’t active on Klick&Kolleka right now, so customers can’t see it. Contact K&K support to find out more.
           </Notice>
         ) : null}
-        {store.approval === 'approved' && store.tradingStatus !== 'open' ? (
+        {showApprovedWelcome(store, now) ? (
+          <Card>
+            <AppText variant="title">You’re approved 🎉</AppText>
+            <AppText>
+              Welcome to Klick&Kolleka. Your store starts Closed. Once your products and prices are in, tap Open above and customers can order.
+            </AppText>
+          </Card>
+        ) : store.approval === 'approved' && store.tradingStatus !== 'open' ? (
           <Notice tone="info">
             Your store is {store.tradingStatus}, so customers can’t place new orders. Orders already placed still show here. Tap Open above when you’re ready.
           </Notice>

@@ -3,22 +3,24 @@ import { Link, usePathname } from 'expo-router'
 import { AppText, theme } from '@repo/ui'
 import { useApplications } from '../lib/applications'
 import { SECTIONS, activeSection } from '../lib/sections'
+import { useStores } from '../lib/stores-context'
 
 /**
- * Dispatch · Drivers (later Stores · Branding · Settings). Real links in the
- * browser; the current section is underlined in Lime. Drivers shows how many
- * applications are waiting.
+ * Dispatch · Drivers · Stores (later Branding · Settings). Real links in the
+ * browser; the current section is underlined in Lime. Drivers and Stores show
+ * how many are waiting.
  */
 export function SectionNav() {
   const pathname = usePathname()
   const current = activeSection(pathname)
   const { waitingCount } = useApplications()
+  const { waitingCount: storesWaiting } = useStores()
 
   return (
     <View style={styles.row} accessibilityRole="tablist">
       {SECTIONS.map((section) => {
         const active = section.href === current
-        const count = section.href === '/drivers' ? waitingCount : 0
+        const count = section.href === '/drivers' ? waitingCount : section.href === '/stores' ? storesWaiting : 0
         return (
           <Link key={section.href} href={section.href} asChild>
             <Pressable

@@ -13,6 +13,7 @@ import {
   parseTime,
   toRegistrationInput,
   toggleDeliverySuburb,
+  showApprovedWelcome,
   validateRegistration,
   withOwnSuburb,
   type RegisterForm,
@@ -194,5 +195,21 @@ describe('formatPhone', () => {
     expect(formatPhone('0821234567')).toBe('082 123 4567')
     expect(formatPhone('+27821234567')).toBe('+27 82 123 4567')
     expect(formatPhone('123')).toBe('123')
+  })
+})
+
+describe('showApprovedWelcome', () => {
+  const now = new Date('2026-12-17T10:00:00Z')
+  const daysAgo = (n: number) => ({ toDate: () => new Date(now.getTime() - n * 86_400_000) })
+  const review = (n: number) => ({ decidedBy: 'a', decidedByName: 'A', decidedAt: daysAgo(n) as never, rejectReason: null })
+
+  it('shows for a recently approved store that is still closed', () => {
+    expect(showApprovedWelcome({ approval: 'approved', tradingStatus: 'closed', review: review(1) }, now)).toBe(true)
+  })
+  it('hides once open, after two weeks, or without a review (seed stores)', () => {
+    expect(showApprovedWelcome({ approval: 'approved', tradingStatus: 'open', review: review(1) }, now)).toBe(false)
+    expect(showApprovedWelcome({ approval: 'approved', tradingStatus: 'closed', review: review(15) }, now)).toBe(false)
+    expect(showApprovedWelcome({ approval: 'approved', tradingStatus: 'closed', review: null }, now)).toBe(false)
+    expect(showApprovedWelcome({ approval: 'pending', tradingStatus: 'closed', review: review(1) }, now)).toBe(false)
   })
 })

@@ -4,7 +4,7 @@
  * (starts the emulator, runs these, stops it)
  */
 import { readFileSync } from 'node:fs'
-import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import {
   assertFails,
   assertSucceeds,
@@ -864,3 +864,67 @@ describe('store registration', () => {
     await assertSucceeds(updateDoc(doc(as('admin'), 'stores/pendingStore'), { approval: 'approved' }))
   })
 })
+
+// ── Store approvals (v0.13.0) ────────────────────────────────────────────────
+
+describe('store approvals', () => {
+  const reject = () =>
+    updateDoc(doc(as('admin'), 'stores/pendingStore'), {
+      approval: 'rejected',
+      approvalNote: 'We couldn’t reach you on the phone number you gave.',
+      review: { decidedBy: 'admin', decidedByName: 'Admin', decidedAt: serverTimestamp(), rejectReason: 'unreachable' },
+      updatedAt: serverTimestamp(),
+    })
+  const ownerRef = (who = 'pendingOwner') => doc(as(who), 'stores/pendingStore')
+  const resend = (change: Record<string, unknown> = {}) => ({
+    phone: '0821112222',
+    approval: 'pending',
+    ...change,
+    updatedAt: serverTimestamp(),
+  })
+
+  it('super admin rejects with a note and review the owner can read', async () => {
+    await assertSucceeds(reject())
+    await assertSucceeds(getDoc(ownerRef()))
+  })
+
+  it('the owner can’t write the note, the review or a decision', async () => {
+    await assertFails(updateDoc(ownerRef(), { approvalNote: null, updatedAt: serverTimestamp() }))
+    await assertFails(updateDoc(ownerRef(), { review: null, updatedAt: serverTimestamp() }))
+    await assertSucceeds(reject())
+    await assertFails(updateDoc(ownerRef(), { approval: 'approved', updatedAt: serverTimestamp() }))
+    await assertFails(updateDoc(ownerRef(), { approvalNote: null, approval: 'pending', updatedAt: serverTimestamp() }))
+  })
+
+  it('once rejected, the owner fixes their details and sends again (back to pending)', async () => {
+    await assertSucceeds(reject())
+    await assertSucceeds(updateDoc(ownerRef(), resend()))
+    const snap = await getDoc(doc(as('admin'), 'stores/pendingStore'))
+    expect(snap.data()?.approval).toBe('pending')
+    expect(snap.data()?.review?.rejectReason).toBe('unreachable') // kept, so admin sees it's a second try
+  })
+
+  it('a rejected store can’t be edited without sending it again, or opened', async () => {
+    await assertSucceeds(reject())
+    await assertFails(updateDoc(ownerRef(), { phone: '0821112222', updatedAt: serverTimestamp() }))
+    await assertFails(updateDoc(ownerRef(), { tradingStatus: 'open', updatedAt: serverTimestamp() }))
+    await assertFails(updateDoc(ownerRef(), resend({ tradingStatus: 'open' })))
+    await assertFails(updateDoc(ownerRef(), resend({ phone: '082' })))
+    await assertFails(updateDoc(ownerRef('otherStoreAdmin'), resend()))
+  })
+
+  it('approved stores start closed; only the owner opens them', async () => {
+    await assertSucceeds(
+      updateDoc(doc(as('admin'), 'stores/pendingStore'), {
+        approval: 'approved',
+        approvalNote: null,
+        tradingStatus: 'closed',
+        review: { decidedBy: 'admin', decidedByName: 'Admin', decidedAt: serverTimestamp(), rejectReason: null },
+        updatedAt: serverTimestamp(),
+      }),
+    )
+    await assertSucceeds(updateDoc(ownerRef(), { tradingStatus: 'open', updatedAt: serverTimestamp() }))
+    await assertFails(updateDoc(ownerRef(), { approval: 'pending', updatedAt: serverTimestamp() }))
+  })
+})
+

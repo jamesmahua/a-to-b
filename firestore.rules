@@ -217,12 +217,21 @@ service cloud.firestore {
       // The owner:
       //  - while pending: edits their registration (listed fields only); the
       //    store stays closed; terms re-accepted if they change.
+      //  - once rejected: fixes the same fields and sends it again, which sets
+      //    approval back to pending and nothing else (v0.13.0). K&K's note and
+      //    review stay as they were, so admin can see it's a second try.
       //  - once approved (or suspended): only open / paused / closed.
-      // Never approval or ownerUid, or fields super admin owns.
+      // Never ownerUid, approvalNote or review; approval only rejected → pending.
       allow update: if signedIn() && resource.data.ownerUid == uid()
         && (
           (resource.data.approval == 'pending'
             && changedOnly(storeOwnerFields().concat(['updatedAt']))
+            && isValidStoreProfile(request.resource.data)
+            && (unchanged('vendorTerms') || request.resource.data.vendorTerms.acceptedAt == request.time)
+            && request.resource.data.updatedAt == request.time)
+          || (resource.data.approval == 'rejected'
+            && request.resource.data.approval == 'pending'
+            && changedOnly(storeOwnerFields().concat(['approval', 'updatedAt']))
             && isValidStoreProfile(request.resource.data)
             && (unchanged('vendorTerms') || request.resource.data.vendorTerms.acceptedAt == request.time)
             && request.resource.data.updatedAt == request.time)

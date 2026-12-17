@@ -1,8 +1,11 @@
 import type { TimestampLike, Vertical } from './common'
 import type { Address } from './location'
 
-/** Has K&K approved this store to trade? Set by super admin only. */
-export const STORE_APPROVALS = ['pending', 'approved', 'suspended'] as const
+/**
+ * Has K&K approved this store to trade? Set by super admin, except that the
+ * owner of a rejected store may fix it and send it again (back to pending).
+ */
+export const STORE_APPROVALS = ['pending', 'approved', 'rejected', 'suspended'] as const
 export type StoreApproval = (typeof STORE_APPROVALS)[number]
 
 /** The store's own switch: can customers order right now? */
@@ -46,6 +49,13 @@ export interface Store {
   /** Suburbs this store delivers to. Customers query with `array-contains`. */
   deliverySuburbIds: string[]
   approval: StoreApproval
+  /**
+   * What the store sees about K&K's last decision, e.g. why it was rejected.
+   * Written by super admin only. Missing or `null` = nothing to show.
+   */
+  approvalNote?: string | null
+  /** Who decided, when and why (super admin only). Kept when a rejected store sends again. */
+  review?: StoreReview | null
   tradingStatus: TradingStatus
   hours: OpeningHours
   categories: StoreCategory[]
@@ -145,4 +155,70 @@ export function makeStoreId(name: string, random: () => number = Math.random): s
   let suffix = ''
   for (let i = 0; i < 4; i++) suffix += alphabet[Math.floor(random() * alphabet.length)]
   return `${slug}-${suffix}`
+}
+
+// ── Store approvals (spec §10.5 step 3, v0.13.0) ─────────────────────────────
+
+export interface StoreReview {
+  decidedBy: string
+  decidedByName: string
+  decidedAt: TimestampLike
+  /** `null` when approved. */
+  rejectReason: StoreRejectReason | null
+}
+
+export const STORE_REJECT_REASONS = [
+  'details_unclear',
+  'area_not_covered',
+  'business_unconfirmed',
+  'unreachable',
+  'not_listable',
+  'other',
+] as const
+export type StoreRejectReason = (typeof STORE_REJECT_REASONS)[number]
+
+/** Admin-facing labels. */
+export const STORE_REJECT_REASON_LABELS: Record<StoreRejectReason, string> = {
+  details_unclear: 'Details missing or unclear',
+  area_not_covered: 'Not delivering in this area yet',
+  business_unconfirmed: 'Couldn’t confirm the business',
+  unreachable: 'Couldn’t reach the store',
+  not_listable: 'Not something we can list',
+  other: 'Other',
+}
+
+/** Store-facing sentence, the start of approvalNote. */
+export const STORE_REJECT_REASON_TEXT: Record<StoreRejectReason, string> = {
+  details_unclear: 'Some of your store details are missing or unclear.',
+  area_not_covered: 'We don’t deliver in your area yet.',
+  business_unconfirmed: 'We couldn’t confirm your business details.',
+  unreachable: 'We couldn’t reach you on the phone number you gave.',
+  not_listable: 'This isn’t something we can list on Klick&Kolleka right now.',
+  other: 'We couldn’t approve your store this time.',
+}
+
+/** Longest note super admin can add to a rejection (rules match). */
+export const STORE_APPROVAL_NOTE_MAX = 300
+
+/** The store-facing note: the reason sentence plus admin's optional words. */
+export function storeRejectNote(reason: StoreRejectReason, note: string | null | undefined): string {
+  const extra = note?.trim()
+  return extra ? `${STORE_REJECT_REASON_TEXT[reason]} ${extra}` : STORE_REJECT_REASON_TEXT[reason]
+}
+
+/** Can the owner edit the registration form? While waiting, or to fix a rejection. */
+export const canEditRegistration = (approval: StoreApproval): boolean => approval === 'pending' || approval === 'rejected'
+
+/**
+ * Things worth a look before approving. Hints only, never blockers: K&K
+ * checks the store by phone, and the owner can fix most of these later.
+ */
+export function storeReadinessHints(store: Pick<Store, 'description' | 'hours' | 'vendorTerms' | 'deliverySuburbIds'>): string[] {
+  const hints: string[] = []
+  if (!store.vendorTerms) hints.push('No vendor terms on record (added before in-app registration).')
+  else if (store.vendorTerms.version !== STORE_VENDOR_TERMS_VERSION) hints.push('Agreed to an older version of the vendor terms.')
+  if (!store.description?.trim()) hints.push('No description for customers.')
+  if (!Object.values(store.hours).some((d) => d !== null)) hints.push('Closed every day in its opening hours.')
+  if (store.deliverySuburbIds.length === 0) hints.push('No delivery suburbs.')
+  return hints
 }

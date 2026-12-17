@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { VERTICALS } from './common'
-import { DEFAULT_STORE_CATEGORIES, MAX_DELIVERY_SUBURBS, STORE_REGISTRATION_FIELDS, makeStoreId } from './store'
+import {
+  DEFAULT_STORE_CATEGORIES,
+  MAX_DELIVERY_SUBURBS,
+  STORE_REGISTRATION_FIELDS,
+  STORE_VENDOR_TERMS_VERSION,
+  canEditRegistration,
+  makeStoreId,
+  storeReadinessHints,
+  storeRejectNote,
+} from './store'
 
 /** A fixed "random" sequence, so ids are predictable in tests. */
 const seq = (...values: number[]) => {
@@ -49,5 +58,40 @@ describe('store registration constants', () => {
     expect(STORE_REGISTRATION_FIELDS).not.toContain('approval')
     expect(STORE_REGISTRATION_FIELDS).not.toContain('ownerUid')
     expect(STORE_REGISTRATION_FIELDS).not.toContain('tradingStatus')
+  })
+})
+
+describe('store approvals', () => {
+  it('builds the store-facing reject note', () => {
+    expect(storeRejectNote('unreachable', null)).toBe('We couldn’t reach you on the phone number you gave.')
+    expect(storeRejectNote('other', '  Please send a photo of your menu.  ')).toBe(
+      'We couldn’t approve your store this time. Please send a photo of your menu.',
+    )
+    expect(storeRejectNote('other', '   ')).toBe('We couldn’t approve your store this time.')
+  })
+
+  it('lets owners edit while pending or rejected only', () => {
+    expect(canEditRegistration('pending')).toBe(true)
+    expect(canEditRegistration('rejected')).toBe(true)
+    expect(canEditRegistration('approved')).toBe(false)
+    expect(canEditRegistration('suspended')).toBe(false)
+  })
+
+  it('gives readiness hints without blocking', () => {
+    const open = { open: '08:00', close: '17:00' }
+    const ready = {
+      description: 'Kotas',
+      hours: { mon: open, tue: open, wed: open, thu: open, fri: open, sat: null, sun: null },
+      vendorTerms: { version: STORE_VENDOR_TERMS_VERSION, acceptedAt: null as never, acceptedByUid: 'u' },
+      deliverySuburbIds: ['northmead'],
+    }
+    expect(storeReadinessHints(ready)).toEqual([])
+    const hints = storeReadinessHints({
+      ...ready,
+      description: '',
+      vendorTerms: null,
+      hours: { mon: null, tue: null, wed: null, thu: null, fri: null, sat: null, sun: null },
+    })
+    expect(hints).toHaveLength(3)
   })
 })

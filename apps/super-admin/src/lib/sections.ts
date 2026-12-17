@@ -10,12 +10,13 @@ export interface Section {
 }
 
 /**
- * The sections in the header. Stores, Branding and Settings join this list as
- * they're built (spec §10.5 steps 3–6).
+ * The sections in the header. Branding and Settings join this list as they're
+ * built (spec §10.5 steps 5–6).
  */
 export const SECTIONS: Section[] = [
   { href: '/', label: 'Dispatch' },
   { href: '/drivers', label: 'Drivers' },
+  { href: '/stores', label: 'Stores' },
 ]
 
 /** Which section a path belongs to ("/drivers/abc" → "/drivers"). */
@@ -24,7 +25,7 @@ export function activeSection(pathname: string): string {
   return match[0]?.href ?? '/'
 }
 
-/** Browser tab title: "(2) K&K Admin" while applications are waiting. */
+/** Browser tab title: "(2) K&K Admin" while driver applications or stores are waiting. */
 export function adminTitle(waiting: number): string {
   return waiting > 0 ? `(${waiting}) K&K Admin` : 'K&K Admin'
 }

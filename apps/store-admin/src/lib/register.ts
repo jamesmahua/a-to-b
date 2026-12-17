@@ -261,3 +261,18 @@ export function formatPhone(phone: string): string {
   if (/^\+27\d{9}$/.test(phone)) return `+27 ${phone.slice(3, 5)} ${phone.slice(5, 8)} ${phone.slice(8)}`
   return phone
 }
+
+/** How long the board shows "You're approved" (while the store is still closed). */
+export const JUST_APPROVED_DAYS = 14
+
+/**
+ * Show the "You're approved" welcome? Only for a store K&K approved in the last
+ * two weeks that hasn't opened yet (v0.13.0). Seed and console stores have no
+ * review, so they never see it.
+ */
+export function showApprovedWelcome(store: Pick<Store, 'approval' | 'tradingStatus' | 'review'>, now: Date): boolean {
+  if (store.approval !== 'approved' || store.tradingStatus === 'open') return false
+  const at = store.review?.decidedAt?.toDate?.()
+  if (!at) return false
+  return now.getTime() - at.getTime() < JUST_APPROVED_DAYS * 24 * 60 * 60 * 1000
+}
