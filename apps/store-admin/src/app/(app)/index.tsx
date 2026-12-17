@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ActivityIndicator, View } from 'react-native'
-import { rejectOrder, signOut, watchStoreOrders } from '@repo/firebase'
+import { rejectOrder, watchStoreOrders } from '@repo/firebase'
 import type { Order, RejectReason } from '@repo/types'
 import { AppText, Button, Card, ChipTabs, Notice, Screen, theme } from '@repo/ui'
 import { BoardHeader } from '../../components/BoardHeader'
