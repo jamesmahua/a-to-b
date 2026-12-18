@@ -2,9 +2,13 @@ import { useEffect, useMemo, useState } from 'react'
 import { ActivityIndicator, StyleSheet, View } from 'react-native'
 import { savePricing, useAuth, watchPricingConfig, watchPricingHistory, type Checker } from '@repo/firebase'
 import {
-  PRICING_FIELDS,
+  COLLECTION_FIELD_SHORT_LABELS,
+  COLLECTION_PRICING_FIELDS,
+  DELIVERY_PRICING_FIELDS,
   PRICING_FIELD_LABELS,
   pricingValuesOf,
+  pricingWarnings,
+  type Fulfilment,
   formatPricingValue,
   isPercentField,
   pricingChanges,
@@ -26,7 +30,7 @@ const HINTS: Record<PricingField, string> = {
   commissionBps: 'Taken from the store’s share. 0 = the customer pays K&K’s fees.',
   driverDeliveryShareBps: 'How much of the delivery fee goes to the driver. Tips always go to the driver.',
   collectionMarkupBps: 'Added to every product’s store price on collection orders.',
-  collectionServiceFeeCents: 'Flat fee on each collection order. Usually lower than on delivery.',
+  collectionServiceFeeCents: 'Flat fee on each collection order (helps cover card fees). Usually lower than on delivery.',
   collectionCommissionBps: 'Taken from the store’s share on collection orders.',
 }
 
@@ -34,9 +38,10 @@ const pick = (c: PricingConfig): PricingValues => pricingValuesOf(c)
 
 /**
  * Settings → Pricing (spec §10.5 step 5, v0.13.0): the default rates every
- * order uses. Each save is a new version with a history record. Orders already
- * placed keep the fees they were charged; checkout refuses an order priced with
- * older fees. Per-store rates and collection-order fees come later.
+ * order uses, for delivery orders and (v0.15.0) collection orders. Each save is
+ * a new version with a history record. Orders already placed keep the fees they
+ * were charged; checkout refuses an order priced with older fees. Per-store
+ * rates come later.
  */
 export default function SettingsScreen() {
   const { user, profile } = useAuth()
@@ -77,6 +82,7 @@ export default function SettingsScreen() {
     }
     return problems[f] ?? null
   }
+  const warnings = values ? pricingWarnings(values) : {}
   const changes = current && values ? pricingChanges(current, values) : []
   const canSave = !!values && Object.keys(problems).length === 0 && changes.length > 0
 
@@ -110,6 +116,21 @@ export default function SettingsScreen() {
     )
   }
 
+  const field = (f: PricingField, label: string) => (
+    <TextField
+      key={f}
+      label={`${label} (${isPercentField(f) ? '%' : 'R'})`}
+      value={form[f]}
+      onChangeText={(t) => {
+        setSaved(null)
+        setForm((prev) => (prev ? { ...prev, [f]: t } : prev))
+      }}
+      keyboardType="decimal-pad"
+      hint={`${HINTS[f]} Now: ${formatPricingValue(f, current[f])}.${warnings[f] ? ` ⚠️ ${warnings[f]}` : ''}`}
+      error={fieldError(f)}
+    />
+  )
+
   const summary = `Pricing version ${config!.version}${config!.updatedByName ? ` · saved by ${config!.updatedByName}, ${formatWhen(config!.updatedAt)}` : ''}`
 
   return (
@@ -124,53 +145,19 @@ export default function SettingsScreen() {
           <AppText variant="small">
             Default rates for every store. Orders already placed keep the fees they were charged. Per-store rates come later.
           </AppText>
-          {PRICING_FIELDS.map((f) => (
-            <TextField
-              key={f}
-              label={`${PRICING_FIELD_LABELS[f]} (${isPercentField(f) ? '%' : 'R'})`}
-              value={form[f]}
-              onChangeText={(t) => {
-                setSaved(null)
-                setForm((prev) => (prev ? { ...prev, [f]: t } : prev))
-              }}
-              keyboardType="decimal-pad"
-              hint={`${HINTS[f]} Now: ${formatPricingValue(f, current[f])}.`}
-              error={fieldError(f)}
-            />
-          ))}
+          {DELIVERY_PRICING_FIELDS.map((f) => field(f, PRICING_FIELD_LABELS[f]))}
+          {values ? <Sample title="A R150 delivery order" current={current} values={values} fulfilment="delivery" /> : null}
         </Card>
 
         <Card>
           <AppText variant="heading">Collection orders</AppText>
           <AppText variant="small">
-            Customers collecting from the store (no driver) are coming in v0.14.0, with their own, lower service fee set here.
+            The customer orders ahead and collects at the counter: no delivery fee and no driver. These rates apply to
+            every store that offers collection.
           </AppText>
+          {COLLECTION_PRICING_FIELDS.map((f) => field(f, COLLECTION_FIELD_SHORT_LABELS[f]))}
+          {values ? <Sample title="A R150 collection order" current={current} values={values} fulfilment="collection" /> : null}
         </Card>
-
-        {values ? (
-          <Card>
-            <AppText variant="heading">A R150 order</AppText>
-            <AppText variant="small">One item at R150 store price, no tip.</AppText>
-            <View style={styles.row}>
-              <AppText variant="small" style={{ flex: 1 }} />
-              <AppText variant="small" style={styles.num}>
-                Now
-              </AppText>
-              <AppText variant="small" style={styles.num}>
-                New
-              </AppText>
-            </View>
-            {sampleRows(current, values).map((r) => (
-              <View key={r.label} style={styles.row}>
-                <AppText style={{ flex: 1 }}>{r.label}</AppText>
-                <AppText style={styles.num}>{r.before}</AppText>
-                <AppText variant={r.changed ? 'label' : undefined} style={styles.num}>
-                  {r.after}
-                </AppText>
-              </View>
-            ))}
-          </Card>
-        ) : null}
 
         <View style={{ gap: theme.space[2] }}>
           <Button label={changes.length > 0 ? 'Save new pricing' : 'No changes yet'} disabled={!canSave || !me} onPress={() => setConfirming(true)} />
@@ -221,7 +208,47 @@ export default function SettingsScreen() {
   )
 }
 
+/** "Now vs new" for one R150 order, as delivery or collection. */
+function Sample({
+  title,
+  current,
+  values,
+  fulfilment,
+}: {
+  title: string
+  current: PricingValues
+  values: PricingValues
+  fulfilment: Fulfilment
+}) {
+  return (
+    <View style={styles.sample}>
+      <View style={styles.row}>
+        <AppText variant="label" style={{ flex: 1 }}>
+          {title}
+        </AppText>
+        <AppText variant="small" style={styles.num}>
+          Now
+        </AppText>
+        <AppText variant="small" style={styles.num}>
+          New
+        </AppText>
+      </View>
+      {sampleRows(current, values, fulfilment).map((r) => (
+        <View key={r.label} style={styles.row}>
+          <AppText style={{ flex: 1 }}>{r.label}</AppText>
+          <AppText style={styles.num}>{r.before}</AppText>
+          <AppText variant={r.changed ? 'label' : undefined} style={styles.num}>
+            {r.after}
+          </AppText>
+        </View>
+      ))}
+      <AppText variant="small">One item at R150 store price, no tip. Card fees not included.</AppText>
+    </View>
+  )
+}
+
 const styles = StyleSheet.create({
+  sample: { gap: 2, paddingTop: theme.space[3], borderTopWidth: 1, borderTopColor: theme.color.borderSubtle },
   row: { flexDirection: 'row', alignItems: 'center', gap: theme.space[3], paddingVertical: theme.space[1] },
   num: { width: 80, textAlign: 'right' },
   history: { gap: 2, paddingTop: theme.space[2], borderTopWidth: 1, borderTopColor: theme.color.borderSubtle },

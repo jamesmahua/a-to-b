@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_PRICING, type PricingHistoryEntry } from '@repo/types'
+import { DEFAULT_PRICING, pricingValuesOf, type PricingHistoryEntry } from '@repo/types'
 import { formFrom, historyLines, parseInput, pricingSaveError, readForm, sampleRows, toInput } from './pricing'
 
 describe('pricing form', () => {
@@ -55,5 +55,15 @@ describe('sample order and history', () => {
 
   it('explains a clash with another admin', () => {
     expect(pricingSaveError({ problem: 'changed' })).toContain('Someone else changed')
+  })
+})
+
+describe('collection sample (v0.15.0)', () => {
+  it('prices a R150 collection order without a driver row', () => {
+    const v = pricingValuesOf(DEFAULT_PRICING)
+    const rows = sampleRows(v, { ...v, collectionServiceFeeCents: 300 }, 'collection')
+    expect(rows.map((r) => r.label)).toEqual(['Customer pays', 'Store receives', 'K&K keeps'])
+    expect(rows[0]).toMatchObject({ before: 'R173', after: 'R171', changed: true })
+    expect(rows[2]).toMatchObject({ before: 'R23', after: 'R21' })
   })
 })

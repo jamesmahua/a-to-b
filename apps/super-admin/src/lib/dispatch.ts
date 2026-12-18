@@ -3,8 +3,11 @@
  * unit-tested (dispatch.test.ts). Screens import from here; they don't do maths.
  */
 import {
-  DRIVER_ASSIGNABLE_STATUSES,
   driverDispatchState,
+  isCollectionOrder,
+  needsDriver,
+  orderFulfilment,
+  pickupTime,
   formatRand,
   needsDemoRefund,
   nextStatusesFor,
@@ -15,12 +18,15 @@ import {
   type TimestampLike,
 } from '@repo/types'
 
-export type DispatchTab = 'needs_driver' | 'assigned' | 'on_the_way'
+export type DispatchTab = 'needs_driver' | 'assigned' | 'on_the_way' | 'collection'
 
 export const DISPATCH_TABS: { value: DispatchTab; label: string }[] = [
   { value: 'needs_driver', label: 'Needs a driver' },
   { value: 'assigned', label: 'Driver assigned' },
   { value: 'on_the_way', label: 'On the way' },
+  // v0.15.0: the customer collects these, so they never need a driver. Listed
+  // apart so K&K still sees them (and can cancel one).
+  { value: 'collection', label: 'Collection' },
 ]
 
 /**
@@ -32,13 +38,15 @@ export const DISPATCH_STATUSES: OrderStatus[] = ['pending', 'preparing', 'ready'
 /** An order without a driver turns red after this long, counted from payment. */
 export const NO_DRIVER_URGENT_MINUTES = 5
 
-export function tabFor(order: Pick<Order, 'status' | 'driverUid'>): DispatchTab {
+export function tabFor(order: Pick<Order, 'status' | 'driverUid' | 'fulfilment'>): DispatchTab {
+  if (isCollectionOrder(order)) return 'collection'
   if (order.status === 'out_for_delivery') return 'on_the_way'
   return order.driverUid ? 'assigned' : 'needs_driver'
 }
 
-export function canAssign(order: Pick<Order, 'status'>): boolean {
-  return DRIVER_ASSIGNABLE_STATUSES.includes(order.status)
+/** Delivery orders only, while new, preparing or ready. Collection orders never get a driver (v0.15.0). */
+export function canAssign(order: Pick<Order, 'status' | 'fulfilment'>): boolean {
+  return needsDriver(order)
 }
 
 /** When the order was paid (the clock dispatch cares about). */
@@ -50,7 +58,7 @@ export function paidAt(order: Pick<Order, 'timestamps'>): TimestampLike | null {
  * Red card: no driver, and either the food is already waiting at the counter
  * (`ready`), or it's been paid for 5 minutes or more.
  */
-export function isUrgent(order: Pick<Order, 'status' | 'driverUid' | 'timestamps'>, now: Date): boolean {
+export function isUrgent(order: Pick<Order, 'status' | 'driverUid' | 'timestamps' | 'fulfilment'>, now: Date): boolean {
   if (order.driverUid || !canAssign(order)) return false
   if (order.status === 'ready') return true
   const minutes = minutesSince(paidAt(order), now)
@@ -67,7 +75,7 @@ const ms = (ts: TimestampLike | null) => ts?.toDate().getTime() ?? Number.MAX_SA
  * - On the way: collected longest ago first.
  */
 export function groupDispatch(orders: Order[], now: Date): Record<DispatchTab, Order[]> {
-  const groups: Record<DispatchTab, Order[]> = { needs_driver: [], assigned: [], on_the_way: [] }
+  const groups: Record<DispatchTab, Order[]> = { needs_driver: [], assigned: [], on_the_way: [], collection: [] }
   for (const order of orders) {
     if (DISPATCH_STATUSES.includes(order.status)) groups[tabFor(order)].push(order)
   }
@@ -79,6 +87,10 @@ export function groupDispatch(orders: Order[], now: Date): Record<DispatchTab, O
   )
   groups.assigned.sort((a, b) => ms(paidAt(a)) - ms(paidAt(b)))
   groups.on_the_way.sort((a, b) => ms(a.timestamps.collectedAt) - ms(b.timestamps.collectedAt))
+  // Collection: soonest pickup first, like the store's board.
+  groups.collection.sort(
+    (a, b) => (pickupTime(a) ?? Number.MAX_SAFE_INTEGER) - (pickupTime(b) ?? Number.MAX_SAFE_INTEGER) || ms(paidAt(a)) - ms(paidAt(b)),
+  )
   return groups
 }
 
@@ -145,6 +157,8 @@ export function dispatchError(error: unknown): string {
     case 'order_missing':
     case 'order_closed':
       return 'This order has moved on (collected, cancelled or declined), so its driver can’t be changed now.'
+    case 'order_collection':
+      return 'This is a collection order: the customer collects it, so it doesn’t need a driver.'
     case 'driver_busy':
       return 'That driver has just been given another job. Pick someone else.'
     case 'driver_offline':
@@ -163,10 +177,11 @@ export function dispatchError(error: unknown): string {
 // ── Cancelling (spec §10.5 step 4, v0.13.0) ───────────────────────────────────
 
 /** Can super admin still cancel it? Same transition table the rules use. */
-export const canCancel = (order: Pick<Order, 'status'>): boolean => nextStatusesFor('super_admin', order.status).includes('cancelled')
+export const canCancel = (order: Pick<Order, 'status' | 'fulfilment'>): boolean =>
+  nextStatusesFor('super_admin', order.status, orderFulfilment(order)).includes('cancelled')
 
 /** What will happen, shown in the cancel sheet before confirming. */
-export function cancelEffects(order: Pick<Order, 'status' | 'driverFirstName' | 'payment' | 'pricing'>): string[] {
+export function cancelEffects(order: Pick<Order, 'status' | 'driverFirstName' | 'payment' | 'pricing' | 'fulfilment'>): string[] {
   const lines: string[] = []
   if (needsDemoRefund(order)) {
     lines.push(`${formatRand(order.pricing.totalCents)} is marked refunded to the customer (demo: no real money moves).`)
@@ -181,6 +196,7 @@ export function cancelEffects(order: Pick<Order, 'status' | 'driverFirstName' | 
     )
   }
   lines.push('The store sees it as cancelled and stops preparing it.')
+  if (isCollectionOrder(order)) lines.push('The customer is told not to come and collect it.')
   return lines
 }
 

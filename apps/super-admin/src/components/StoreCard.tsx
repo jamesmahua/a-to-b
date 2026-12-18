@@ -1,6 +1,6 @@
 import { Linking, Pressable, StyleSheet, View } from 'react-native'
 import { Link } from 'expo-router'
-import { VERTICAL_LABELS, storeReadinessHints, type Store } from '@repo/types'
+import { STORE_OFFER_LABELS, VERTICAL_LABELS, offerChoiceOf, storeOffers, storeReadinessHints, type Store } from '@repo/types'
 import { AppText, Card, Tag, theme } from '@repo/ui'
 import { callHref, displayPhone, formatWhen, sentAgo } from '../lib/drivers'
 import { decisionLine, hoursLine, isResent } from '../lib/stores'
@@ -25,7 +25,11 @@ export function StoreCard({ store, now, suburbName, openHref }: StoreCardProps) 
   const rows: [string, string][] = [
     ['Type', VERTICAL_LABELS[store.vertical]],
     ['Address', [store.address.line1, store.address.line2, store.address.suburbName].filter(Boolean).join(', ')],
-    ['Delivers to', store.deliverySuburbIds.map(suburbName).join(', ') || 'None'],
+    ['Offers', STORE_OFFER_LABELS[offerChoiceOf(storeOffers(store))]],
+    [
+      storeOffers(store).delivery ? 'Delivers to' : 'Customers from',
+      store.deliverySuburbIds.map(suburbName).join(', ') || 'None',
+    ],
     ['Hours', hoursLine(store.hours)],
   ]
   if (store.description) rows.push(['About', store.description])

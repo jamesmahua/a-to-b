@@ -4,6 +4,7 @@
  */
 import {
   PRICING_FIELDS,
+  type Fulfilment,
   SAMPLE_BASKET_CENTS,
   calculateOrderPricing,
   formatRand,
@@ -57,15 +58,19 @@ export interface SampleRow {
   changed: boolean
 }
 
-/** A R150 order (one item, store prices) priced with the current and the new values. */
-export function sampleRows(before: PricingValues, after: PricingValues): SampleRow[] {
+/**
+ * A R150 order (one item, store prices) priced with the current and the new
+ * values, as a delivery or (v0.15.0) a collection order. Collection orders have
+ * no driver, so that row is left out.
+ */
+export function sampleRows(before: PricingValues, after: PricingValues, fulfilment: Fulfilment = 'delivery'): SampleRow[] {
   const line = [{ basePriceCents: SAMPLE_BASKET_CENTS, quantity: 1 }]
-  const a = calculateOrderPricing(line, { version: 0, ...before })
-  const b = calculateOrderPricing(line, { version: 0, ...after })
+  const a = calculateOrderPricing(line, { version: 0, ...before }, 0, fulfilment)
+  const b = calculateOrderPricing(line, { version: 0, ...after }, 0, fulfilment)
   const rows: [string, number, number][] = [
     ['Customer pays', a.totalCents, b.totalCents],
     ['Store receives', a.storePayoutCents, b.storePayoutCents],
-    ['Driver receives', a.driverPayoutCents, b.driverPayoutCents],
+    ...(fulfilment === 'delivery' ? [['Driver receives', a.driverPayoutCents, b.driverPayoutCents] as [string, number, number]] : []),
     ['K&K keeps', a.platformRevenueCents, b.platformRevenueCents],
   ]
   return rows.map(([label, x, y]) => ({ label, before: formatRand(x), after: formatRand(y), changed: x !== y }))

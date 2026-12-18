@@ -16,6 +16,7 @@ const EMPTY_TEXT: Record<DispatchTab, string> = {
   needs_driver: 'Every open order has a driver. New orders appear here by themselves once they’re paid.',
   assigned: 'No orders waiting with a driver assigned.',
   on_the_way: 'Nobody is out delivering right now.',
+  collection: 'No collection orders open. Customers collect these themselves, so they never need a driver.',
 }
 
 /**

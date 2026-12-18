@@ -188,3 +188,32 @@ describe('cancelling (v0.13.0)', () => {
     expect(cancelError({ code: 'permission-denied' })).toContain('Only super admins')
   })
 })
+
+describe('collection orders on the dispatch board (v0.15.0)', () => {
+  const now = new Date('2026-12-18T09:00:00Z')
+  const at = (min: number) => ({ toDate: () => new Date(now.getTime() + min * 60_000) }) as never
+  const collect = (id: string, status: Order['status'], inMin: number) =>
+    ({
+      id,
+      status,
+      driverUid: null,
+      fulfilment: 'collection',
+      pickup: { mode: 'scheduled', readyBy: at(inMin), promisedPrepMinutes: 15 },
+      timestamps: { createdAt: at(-10), paidAt: at(-10), collectedAt: null },
+    }) as unknown as Order
+
+  it('go to their own tab, soonest pickup first, never urgent, never assignable', () => {
+    const groups = groupDispatch([collect('late', 'preparing', 60), collect('soon', 'ready', 5)], now)
+    expect(groups.needs_driver).toEqual([])
+    expect(groups.collection.map((o) => o.id)).toEqual(['soon', 'late'])
+    expect(isUrgent(collect('x', 'ready', 5), now)).toBe(false)
+    expect(canAssign(collect('x', 'pending', 5))).toBe(false)
+  })
+
+  it('can still be cancelled while open, and say the customer is told', () => {
+    expect(canCancel(collect('x', 'ready', 5))).toBe(true)
+    expect(canCancel(collect('x', 'collected', 5))).toBe(false)
+    const effects = cancelEffects({ ...collect('x', 'ready', 5), driverFirstName: null, payment: { provider: 'demo', status: 'paid', reference: 'D' }, pricing: { totalCents: 11700 } } as unknown as Order)
+    expect(effects.at(-1)).toBe('The customer is told not to come and collect it.')
+  })
+})

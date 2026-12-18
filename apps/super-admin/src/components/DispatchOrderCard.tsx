@@ -1,5 +1,5 @@
 import { StyleSheet, View } from 'react-native'
-import { ORDER_STATUS_LABELS, formatRand, formatWaiting, minutesSince, type Order } from '@repo/types'
+import { ORDER_STATUS_LABELS, formatRand, formatWaiting, isCollectionOrder, minutesSince, pickupLabel, type Order } from '@repo/types'
 import { AppText, Button, Card, Tag, theme } from '@repo/ui'
 import { canAssign, canCancel, isUrgent, paidAt } from '../lib/dispatch'
 
@@ -27,6 +27,7 @@ export function DispatchOrderCard({ order, now, onAssign, onCancel }: DispatchOr
   const urgent = isUrgent(order, now)
   const sincePaid = formatWaiting(minutesSince(paidAt(order), now))
   const onTheWay = order.status === 'out_for_delivery'
+  const collecting = isCollectionOrder(order)
 
   return (
     <Card style={urgent ? styles.urgent : undefined}>
@@ -34,15 +35,18 @@ export function DispatchOrderCard({ order, now, onAssign, onCancel }: DispatchOr
         <AppText variant="code" style={{ flex: 1 }}>
           {order.code}
         </AppText>
+        {collecting ? <Tag label="Collect" color={theme.color.textStrong} /> : null}
         <Tag label={ORDER_STATUS_LABELS[order.status]} color={STATUS_COLOURS[order.status]} />
       </View>
 
       <View style={{ gap: 2 }}>
         <AppText variant="label" style={{ fontSize: theme.text.base }}>
-          {order.storeName} → {order.deliveryAddress?.suburbName ?? 'collecting'}
+          {collecting
+            ? `${order.storeName} · customer collects · ${pickupLabel(order.pickup)}`
+            : `${order.storeName} → ${order.deliveryAddress?.suburbName ?? ''}`}
         </AppText>
         <AppText variant="small">
-          Collect: {order.storeAddress.line1}, {order.storeAddress.suburbName}
+          {collecting ? 'At' : 'Collect'}: {order.storeAddress.line1}, {order.storeAddress.suburbName}
         </AppText>
         <AppText variant="small">
           For {order.customerFirstName} · {order.itemCount} {order.itemCount === 1 ? 'item' : 'items'} ·{' '}
@@ -52,7 +56,11 @@ export function DispatchOrderCard({ order, now, onAssign, onCancel }: DispatchOr
 
       <View style={styles.driverRow}>
         <View style={{ flex: 1 }}>
-          {order.driverFirstName ? (
+          {collecting ? (
+            <AppText tone="muted">
+              {order.status === 'ready' ? 'Ready at the counter for the customer' : 'No driver needed'}
+            </AppText>
+          ) : order.driverFirstName ? (
             <AppText>
               {onTheWay ? 'On the way with ' : 'Driver: '}
               <AppText variant="label" style={{ fontSize: theme.text.base }}>
