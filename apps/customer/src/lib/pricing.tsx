@@ -9,13 +9,13 @@
  */
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { watchPricingConfig } from '@repo/firebase'
-import { getCustomerUnitPrice, type Cents, type PricingConfig } from '@repo/types'
+import { customerUnitPriceFor, type Cents, type Fulfilment, type PricingConfig } from '@repo/types'
 
 interface PricingContextValue {
   config: PricingConfig | null
   error: string | null
-  /** What the customer pays per unit. Only call once `config` is loaded. */
-  unitPrice: (basePriceCents: Cents) => Cents
+  /** What the customer pays per unit, for delivery (default) or collection. Only call once `config` is loaded. */
+  unitPrice: (basePriceCents: Cents, fulfilment?: Fulfilment) => Cents
 }
 
 const PricingContext = createContext<PricingContextValue | null>(null)
@@ -40,7 +40,7 @@ export function PricingProvider({ children }: { children: ReactNode }) {
     () => ({
       config,
       error,
-      unitPrice: (base) => (config ? getCustomerUnitPrice(base, config) : base),
+      unitPrice: (base, fulfilment = 'delivery') => (config ? customerUnitPriceFor(base, config, fulfilment) : base),
     }),
     [config, error],
   )

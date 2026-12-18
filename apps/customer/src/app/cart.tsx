@@ -60,14 +60,22 @@ export default function CartScreen() {
       <Screen>
         {several ? (
           <Notice>
-            You’re ordering from {priced.length} stores. Each store packs and delivers its own order, so each has its own
-            service and delivery fee.
+            You’re ordering from {priced.length} stores. Each store packs its own order, so each has its own service fee,
+            and its own delivery fee if it’s delivered.
           </Notice>
         ) : null}
 
-        {priced.map(({ group, pricing }) => (
+        {priced.map(({ group, pricing, fulfilment }) => (
           <Stack key={group.store.id} gap={2}>
-            <StoreOrderCard group={group} pricing={pricing} editable />
+            <StoreOrderCard group={group} pricing={pricing} fulfilment={fulfilment} editable>
+              {group.store.offers?.collection ? (
+                <AppText variant="small">
+                  {group.store.offers.delivery
+                    ? 'Delivery or collect: you choose at checkout. Collecting saves the delivery fee.'
+                    : 'Collection only: you order ahead and pick it up.'}
+                </AppText>
+              ) : null}
+            </StoreOrderCard>
             <Button label={`Remove ${group.store.name}`} variant="ghost" onPress={() => cart.removeStore(group.store.id)} />
           </Stack>
         ))}

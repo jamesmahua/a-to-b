@@ -1,8 +1,9 @@
 import { Pressable, View } from 'react-native'
 import { Link } from 'expo-router'
-import { formatRand, type Order } from '@repo/types'
+import { formatRand, isCollectionOrder, pickupLabel, pickupReminderDue, type Order } from '@repo/types'
 import { AppText, Card, Tag, theme } from '@repo/ui'
-import { CUSTOMER_STATUS_LABELS } from '../lib/tracking'
+import { useNow } from '../lib/now'
+import { customerStatusLabel } from '../lib/tracking'
 
 /** "25 Nov, 21:10" */
 export function formatOrderTime(order: Pick<Order, 'timestamps'>): string {
@@ -17,12 +18,15 @@ export function formatOrderTime(order: Pick<Order, 'timestamps'>): string {
  */
 export function OrderCard({ order, showDate }: { order: Order; showDate?: boolean }) {
   const ended = order.status === 'rejected' || order.status === 'cancelled'
+  const now = useNow()
+  const collecting = isCollectionOrder(order)
+  const remind = pickupReminderDue(order, now)
   return (
     // Link + asChild: the whole card is the link (a real <a> in the browser).
     <Link href={`/track/${order.id}`} asChild>
       <Pressable
         accessibilityRole="link"
-        accessibilityLabel={`Track order ${order.code} from ${order.storeName}, ${CUSTOMER_STATUS_LABELS[order.status]}`}
+        accessibilityLabel={`Track order ${order.code} from ${order.storeName}, ${customerStatusLabel(order)}`}
         style={({ pressed }) => pressed && { opacity: 0.85 }}
       >
         <Card>
@@ -31,7 +35,7 @@ export function OrderCard({ order, showDate }: { order: Order; showDate?: boolea
               {order.storeName}
             </AppText>
             <Tag
-              label={CUSTOMER_STATUS_LABELS[order.status]}
+              label={customerStatusLabel(order)}
               color={ended ? theme.color.textMuted : theme.color.vertical[order.storeVertical]}
               variant={ended ? 'solid' : 'outline'}
             />
@@ -46,6 +50,12 @@ export function OrderCard({ order, showDate }: { order: Order; showDate?: boolea
                 ? ` · to ${order.deliveryAddress.line1}, ${order.deliveryAddress.suburbName}`
                 : ` · collect from ${order.storeName}`}
           </AppText>
+          {collecting && order.pickup && !ended && order.status !== 'collected' ? (
+            <AppText variant="label" tone={remind ? 'danger' : undefined}>
+              {remind ? `Time to head to ${order.storeName}: ` : 'Collect · '}
+              {pickupLabel(order.pickup)}
+            </AppText>
+          ) : null}
           <AppText variant="label">Track this order →</AppText>
         </Card>
       </Pressable>

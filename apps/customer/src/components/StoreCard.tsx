@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, View } from 'react-native'
 import { Link } from 'expo-router'
-import { TRADING_STATUS_LABELS, VERTICAL_LABELS, type Store } from '@repo/types'
+import { TRADING_STATUS_LABELS, VERTICAL_LABELS, storeOffers, type Store } from '@repo/types'
 import { AppText, ImageTile, Tag, theme } from '@repo/ui'
 
 /** One store in the Home list. The whole card is a link to the store page. */
@@ -27,6 +27,8 @@ export function StoreCard({ store }: { store: Store }) {
           ) : null}
           <View style={styles.tags}>
             <Tag label={VERTICAL_LABELS[store.vertical]} color={accent} />
+            {storeOffers(store).delivery ? <Tag label="Delivery" color={theme.color.textStrong} /> : null}
+            {storeOffers(store).collection ? <Tag label="Collect" color={theme.color.textStrong} /> : null}
             {open ? null : <Tag label={TRADING_STATUS_LABELS[store.tradingStatus]} color={theme.color.textMuted} variant="solid" />}
           </View>
         </View>

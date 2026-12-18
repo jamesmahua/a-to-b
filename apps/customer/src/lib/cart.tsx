@@ -30,7 +30,7 @@ interface CartContextValue {
   /** Total number of items (2 × bread + 1 × milk = 3). */
   itemCount: number
   quantityOf: (storeId: string, productId: string) => number
-  setQuantity: (store: Pick<Store, 'id' | 'name' | 'vertical'>, product: Pick<Product, 'id' | 'name' | 'basePriceCents'>, quantity: number) => void
+  setQuantity: (store: Pick<Store, 'id' | 'name' | 'vertical'> & Pick<Partial<Store>, 'offers'>, product: Pick<Product, 'id' | 'name' | 'basePriceCents'>, quantity: number) => void
   updateLine: (storeId: string, productId: string, changes: Partial<Pick<CartLine, 'name' | 'basePriceCents' | 'quantity'>>) => void
   removeLine: (storeId: string, productId: string) => void
   removeStore: (storeId: string) => void
@@ -69,7 +69,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
       itemCount: state.lines.reduce((n, l) => n + l.quantity, 0),
       quantityOf,
       setQuantity: (store, product, quantity) =>
-        dispatch({ type: 'setQuantity', store: { id: store.id, name: store.name, vertical: store.vertical }, product, quantity }),
+        dispatch({
+          type: 'setQuantity',
+          store: { id: store.id, name: store.name, vertical: store.vertical, ...(store.offers ? { offers: store.offers } : {}) },
+          product,
+          quantity,
+        }),
       updateLine: (storeId, productId, changes) => dispatch({ type: 'updateLine', storeId, productId, changes }),
       removeLine: (storeId, productId) => dispatch({ type: 'removeLine', storeId, productId }),
       removeStore: (storeId) => dispatch({ type: 'removeStore', storeId }),

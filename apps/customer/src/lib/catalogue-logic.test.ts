@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildKeywords, type Product, type Store } from '@repo/types'
-import { matchesSearch, searchWords, sortProducts, storeProblem } from './catalogue-logic'
+import { matchesSearch, searchWords, sortProducts } from './catalogue-logic'
 
 const product = (name: string, extra: Partial<Product> = {}) =>
   ({ id: name, name, nameLower: name.toLowerCase(), keywords: buildKeywords(name), categoryId: 'c1', sort: 0, ...extra }) as Product
@@ -43,23 +43,5 @@ describe('sortProducts', () => {
       store,
     )
     expect(sorted.map((p) => p.name)).toEqual(['Brown loaf', 'Vetkoek', 'Coke', 'Amasi'])
-  })
-})
-
-describe('storeProblem', () => {
-  const northmead = { id: 'northmead', name: 'Northmead' }
-  const store = { name: 'Spaza', tradingStatus: 'open', deliverySuburbIds: ['northmead'] } as Store
-
-  it('is null when the store is open and delivers there', () => {
-    expect(storeProblem(store, 'Spaza', northmead)).toBeNull()
-  })
-  it('explains a closed or paused store', () => {
-    expect(storeProblem({ ...store, tradingStatus: 'paused' }, 'Spaza', northmead)).toMatch(/isn’t taking orders/)
-  })
-  it('explains a store that doesn’t deliver to the suburb', () => {
-    expect(storeProblem({ ...store, deliverySuburbIds: ['wattville'] }, 'Spaza', northmead)).toMatch(/doesn’t deliver to Northmead/)
-  })
-  it('explains a store that is gone', () => {
-    expect(storeProblem(null, 'Spaza', northmead)).toMatch(/no longer on Klick&Kolleka/)
   })
 })

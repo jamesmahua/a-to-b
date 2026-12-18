@@ -1,12 +1,22 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { ActivityIndicator, View } from 'react-native'
+import { ActivityIndicator, Linking, Pressable, View } from 'react-native'
 import { useLocalSearchParams } from 'expo-router'
 import { cancelOrderAsCustomer, watchOrder } from '@repo/firebase'
-import { formatRand, type Order } from '@repo/types'
+import {
+  TERMINAL_STATUSES,
+  countdownText,
+  formatClock,
+  formatRand,
+  isCollectionOrder,
+  pickupReminderDue,
+  type Order,
+} from '@repo/types'
 import { AppText, Button, Card, Notice, Screen, Sheet, Stack, theme } from '@repo/ui'
 import { Row } from '../../../components/StoreOrderCard'
 import { TopBar } from '../../../components/TopBar'
 import { TrackingTimeline } from '../../../components/TrackingTimeline'
+import { directionsUrl } from '../../../lib/fulfilment'
+import { useNow } from '../../../lib/now'
 import { customerCanCancel, getTracking } from '../../../lib/tracking'
 
 /**
@@ -25,6 +35,7 @@ export default function TrackOrder() {
   const [confirming, setConfirming] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [cancelError, setCancelError] = useState<string | null>(null)
+  const now = useNow()
 
   useEffect(() => {
     if (!orderId) return
@@ -58,6 +69,14 @@ export default function TrackOrder() {
 
   const tracking = getTracking(order)
   const canCancel = customerCanCancel(order.status)
+  // Collection orders (v0.15.0): the code, a countdown for ASAP, a reminder before a chosen time.
+  const collecting = isCollectionOrder(order)
+  const open = !TERMINAL_STATUSES.includes(order.status) && order.status !== 'awaiting_payment'
+  const countdown =
+    collecting && order.pickup?.mode === 'asap' && (order.status === 'pending' || order.status === 'preparing')
+      ? countdownText(order, now)
+      : null
+  const remind = pickupReminderDue(order, now)
 
   async function handleCancel() {
     if (!order) return
@@ -84,7 +103,26 @@ export default function TrackOrder() {
         </AppText>
         {tracking.detail ? <AppText>{tracking.detail}</AppText> : null}
         {tracking.refund ? <Notice tone="info">{tracking.refund}</Notice> : null}
+        {countdown ? <AppText variant="label">{countdown}</AppText> : null}
       </Stack>
+
+      {remind && order.pickup && order.status !== 'ready' ? (
+        <Notice tone="info">
+          Reminder: you’re collecting at {formatClock(order.pickup.readyBy)}. Time to head to {order.storeName}.
+        </Notice>
+      ) : null}
+
+      {collecting && open ? (
+        <Card>
+          <AppText variant="heading">Your collection code</AppText>
+          <AppText variant="code" center style={{ fontSize: 40, letterSpacing: 8 }}>
+            {order.collectionCode}
+          </AppText>
+          <AppText variant="small" center>
+            Show this at the counter. The store checks it before handing over your order.
+          </AppText>
+        </Card>
+      ) : null}
 
       <Card>
         <TrackingTimeline steps={tracking.steps} />
@@ -102,9 +140,23 @@ export default function TrackOrder() {
         ))}
         {/* These come from the order's saved money snapshot, so they never change after checkout. */}
         <Row label="Service fee" value={order.pricing.serviceFeeCents} />
-        <Row label="Delivery fee" value={order.pricing.deliveryFeeCents} />
+        <Row label={collecting ? 'Delivery fee (you collect)' : 'Delivery fee'} value={order.pricing.deliveryFeeCents} />
         <Row label="Total paid" value={order.pricing.totalCents} strong />
       </Card>
+
+      {collecting ? (
+        <Card>
+          <AppText variant="heading">Collect from</AppText>
+          <AppText>
+            {order.storeName}, {order.storeAddress.line1}, {order.storeAddress.suburbName}
+          </AppText>
+          <Pressable accessibilityRole="link" onPress={() => Linking.openURL(directionsUrl(order.storeAddress))}>
+            <AppText variant="label" style={{ textDecorationLine: 'underline' }}>
+              Directions
+            </AppText>
+          </Pressable>
+        </Card>
+      ) : null}
 
       {order.deliveryAddress ? (
         <Card>

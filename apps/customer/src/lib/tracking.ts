@@ -7,8 +7,10 @@
 import {
   ADMIN_CANCEL_REASON_TEXT,
   REJECT_REASON_LABELS,
+  formatClock,
   formatRand,
   isAdminCancelReason,
+  isCollectionOrder,
   nextStatusesFor,
   type Order,
   type OrderStatus,
@@ -67,6 +69,14 @@ const MILESTONES: { key: TrackingStep['key']; label: string; now: string; stamp:
   { key: 'delivered', label: 'Delivered', now: 'On the way to you', stamp: 'deliveredAt' },
 ]
 
+/** Collection orders (v0.15.0): no driver; the customer collects at the counter. */
+const COLLECTION_MILESTONES: typeof MILESTONES = [
+  { key: 'paid', label: 'Order placed', now: 'Waiting for payment', stamp: 'paidAt' },
+  { key: 'accepted', label: 'Store accepted', now: 'Waiting for the store', stamp: 'acceptedAt' },
+  { key: 'ready', label: 'Ready to collect', now: 'Being prepared', stamp: 'readyAt' },
+  { key: 'collected', label: 'Collected by you', now: 'Waiting for you at the counter', stamp: 'collectedAt' },
+]
+
 /**
  * Short status words for the customer (tags on order cards).
  * The shared ORDER_STATUS_LABELS in @repo/types are worded for the store ("New order").
@@ -81,6 +91,12 @@ export const CUSTOMER_STATUS_LABELS: Record<OrderStatus, string> = {
   collected: 'Collected',
   rejected: 'Declined',
   cancelled: 'Cancelled',
+}
+
+/** The tag on an order card, worded for delivery or collection. */
+export function customerStatusLabel(order: Pick<Order, 'status'> & Pick<Partial<Order>, 'fulfilment'>): string {
+  if (isCollectionOrder(order) && order.status === 'ready') return 'Ready to collect'
+  return CUSTOMER_STATUS_LABELS[order.status]
 }
 
 /** True while the customer may still cancel: same transition table the security rules use. */
@@ -103,16 +119,18 @@ const DONE_COUNT: Record<OrderStatus, number> = {
 
 export function getTracking(
   order: Pick<Order, 'status' | 'storeName' | 'driverFirstName' | 'rejectReason' | 'cancellation' | 'timestamps'> &
-    Partial<Pick<Order, 'payment'>>,
+    Partial<Pick<Order, 'payment' | 'fulfilment' | 'pickup' | 'collectionCode'>>,
 ): Tracking {
   const { status, storeName, timestamps } = order
   const ended = status === 'rejected' || status === 'cancelled'
+  const collecting = isCollectionOrder(order)
+  const milestones = collecting ? COLLECTION_MILESTONES : MILESTONES
 
   // A cancelled order could have stopped at any point: count the milestones that really happened.
   const doneCount =
-    status === 'cancelled' ? MILESTONES.filter((m) => timestamps[m.stamp] != null).length : DONE_COUNT[status]
+    status === 'cancelled' ? milestones.filter((m) => timestamps[m.stamp] != null).length : DONE_COUNT[status]
 
-  const steps: TrackingStep[] = MILESTONES.map((m, i) => {
+  const steps: TrackingStep[] = milestones.map((m, i) => {
     let state: StepState
     if (i < doneCount) state = 'done'
     else if (ended) state = 'skipped'
@@ -136,6 +154,17 @@ export function getTracking(
       order.rejectReason ? `Reason: ${REJECT_REASON_LABELS[order.rejectReason]}.` : null,
     ],
     cancelled: ['Order cancelled', cancelledDetail(order.cancellation)],
+  }
+  if (collecting) {
+    const at = order.pickup ? formatClock(order.pickup.readyBy) : null
+    const chosen = order.pickup?.mode === 'scheduled'
+    copy.pending = [
+      `Waiting for ${storeName} to accept`,
+      at ? (chosen ? `You’re collecting at ${at}.` : `Once accepted, it should be ready by about ${at}.`) : null,
+    ]
+    copy.preparing = [`${storeName} is preparing your order`, at ? (chosen ? `Ready for ${at} at ${storeName}.` : `Should be ready by about ${at}.`) : null]
+    copy.ready = ['Ready to collect! 🎉', `Show your code ${order.collectionCode ?? ''} at the counter at ${storeName}.`.replace('  ', ' ')]
+    copy.collected = ['Collected. Enjoy! 🎉', null]
   }
   const [headline, detail] = copy[status]
 

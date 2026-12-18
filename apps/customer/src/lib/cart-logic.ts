@@ -3,7 +3,7 @@
  * That's what makes them easy to unit test (see cart-logic.test.ts).
  * `cart.tsx` wires them up to React and the device's storage.
  */
-import type { Cents, Product, Vertical } from '@repo/types'
+import type { Cents, Product, StoreOffers, Vertical } from '@repo/types'
 
 // ── Shapes ────────────────────────────────────────────────────────────────────
 
@@ -22,6 +22,8 @@ export interface CartStoreInfo {
   id: string
   name: string
   vertical: Vertical
+  /** What the store offers (v0.15.0), so the cart prices a collection-only store as collection. Missing on older carts. */
+  offers?: StoreOffers
 }
 
 /** The cart grouped by store. Each group becomes one order at checkout (one order = one store). */

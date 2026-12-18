@@ -4,13 +4,14 @@
  * 1. `checkBasket()` re-reads every store and product in the cart. Prices and
  *    stock may have changed since things were added, and a store may have closed.
  * 2. `placeBasket()` turns each store's group into one order (sharing a
- *    `basketId`), then marks it paid with the demo payment.
+ *    `basketId`), then marks it paid with the demo payment. Each store's order
+ *    is delivered or collected, as the customer chose (v0.15.0).
  */
 import { getDoc } from 'firebase/firestore'
 import { PricingChangedError, newBasketId, payOrderDemo, placeOrder, productRef, storeRef } from '@repo/firebase'
-import type { Address, Cents, Store, UserProfile } from '@repo/types'
+import type { Address, Cents, Fulfilment, PickupMode, Store, UserProfile } from '@repo/types'
 import type { CartGroup } from './cart'
-import { storeProblem } from './catalogue-logic'
+import { storeProblem } from './fulfilment'
 
 export type LineFix =
   | { kind: 'remove'; storeId: string; productId: string; message: string }
@@ -38,7 +39,11 @@ async function readOrNull<T>(read: () => Promise<{ exists(): boolean; data(): T 
   }
 }
 
-export async function checkBasket(groups: CartGroup[], suburb: { id: string; name: string }): Promise<BasketCheck> {
+export async function checkBasket(
+  groups: CartGroup[],
+  suburb: { id: string; name: string },
+  now: Date = new Date(),
+): Promise<BasketCheck> {
   const stores: Record<string, StoreCheck> = {}
   const fixes: LineFix[] = []
 
@@ -46,7 +51,7 @@ export async function checkBasket(groups: CartGroup[], suburb: { id: string; nam
   await Promise.all(
     groups.map(async (group) => {
       const store = await readOrNull(() => getDoc(storeRef(group.store.id)))
-      stores[group.store.id] = { store, problem: storeProblem(store, group.store.name, suburb) }
+      stores[group.store.id] = { store, problem: storeProblem(store, group.store.name, suburb, now) }
 
       await Promise.all(
         group.lines.map(async (line) => {
@@ -75,11 +80,18 @@ export interface PlaceBasketInput {
   groups: CartGroup[]
   stores: Record<string, StoreCheck>
   customer: Pick<UserProfile, 'uid' | 'firstName'>
-  deliveryAddress: Address
+  /** Each store's choice (v0.15.0): delivery, or collection with its pickup time (already checked). */
+  choices: Record<string, StoreChoice>
+  /** Needed when any store is delivered; null when everything is collected. */
+  deliveryAddress: Address | null
   deliveryInstructions: string | null
   /** The pricing version the totals on screen were worked out with. */
   pricingVersion: number
 }
+
+export type StoreChoice =
+  | { fulfilment: Extract<Fulfilment, 'delivery'> }
+  | { fulfilment: Extract<Fulfilment, 'collection'>; pickup: { mode: PickupMode; readyBy: Date; promisedPrepMinutes: number } }
 
 export interface PlaceResult {
   storeId: string
@@ -104,7 +116,10 @@ export async function placeBasket(input: PlaceBasketInput): Promise<{ basketId: 
     const check = input.stores[group.store.id]
     if (!check?.store || check.problem) continue
     const store = check.store
+    const choice = input.choices[group.store.id]
+    if (!choice) continue
     try {
+      const collecting = choice.fulfilment === 'collection'
       const orderId = await placeOrder({
         customer: input.customer,
         store,
@@ -112,8 +127,10 @@ export async function placeBasket(input: PlaceBasketInput): Promise<{ basketId: 
           product: { id: l.productId, name: l.name, basePriceCents: l.basePriceCents, storeId: l.storeId },
           quantity: l.quantity,
         })),
-        deliveryAddress: input.deliveryAddress,
-        deliveryInstructions: input.deliveryInstructions,
+        fulfilment: choice.fulfilment,
+        pickup: collecting ? choice.pickup : null,
+        deliveryAddress: collecting ? null : input.deliveryAddress,
+        deliveryInstructions: collecting ? null : input.deliveryInstructions,
         basketId,
         expectedPricingVersion: input.pricingVersion,
       })

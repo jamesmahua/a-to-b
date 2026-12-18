@@ -29,11 +29,4 @@ export function matchesSearch(product: Pick<Product, 'keywords' | 'nameLower'>, 
   return words.every((w) => productWords.some((pw) => pw.startsWith(w)))
 }
 
-/** Why a store can't take this order, in plain words. Pure, so it's easy to test. */
-export function storeProblem(store: Store | null, fallbackName: string, suburb: { id: string; name: string }): string | null {
-  if (!store) return `${fallbackName} is no longer on Klick&Kolleka.`
-  if (store.tradingStatus !== 'open') return `${store.name} isn’t taking orders right now.`
-  if (!store.deliverySuburbIds.includes(suburb.id)) return `${store.name} doesn’t deliver to ${suburb.name}.`
-  return null
-}
-
+// `storeProblem()` moved to fulfilment.ts in v0.15.0 (it now knows about collection).

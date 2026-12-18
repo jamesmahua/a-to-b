@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Order, OrderTimestamps, TimestampLike } from '@repo/types'
-import { customerCanCancel, getTracking, refundLine } from './tracking'
+import { customerCanCancel, customerStatusLabel, getTracking, refundLine } from './tracking'
 
 /** A fake Firestore timestamp for tests. */
 const at = (iso: string): TimestampLike => {
@@ -99,5 +99,47 @@ describe('cancelled and refunded (v0.13.0)', () => {
     expect(getTracking(order({ status: 'rejected', rejectReason: 'too_busy', payment })).refund).toBe('R89.50 refunded to you.')
     expect(getTracking(order({ status: 'cancelled', cancellation: { by: 'customer', reason: null } })).refund).toBeNull()
     expect(refundLine({ status: 'refunded', refundedCents: null })).toBe('Your payment was refunded.')
+  })
+})
+
+describe('collection orders (v0.15.0)', () => {
+  const at = { toDate: () => new Date('2026-12-18T11:30:00Z') } as never // 13:30 in SA
+  const stamps = (extra = {}) => ({
+    createdAt: at, paidAt: at, acceptedAt: null, readyAt: null, collectedAt: null, deliveredAt: null, rejectedAt: null, cancelledAt: null, ...extra,
+  })
+  const collect = (status: Order['status'], mode: 'asap' | 'scheduled' = 'scheduled', extra = {}) =>
+    ({
+      status,
+      storeName: 'Mama Thandi’s Spaza',
+      driverFirstName: null,
+      rejectReason: null,
+      cancellation: null,
+      fulfilment: 'collection' as const,
+      collectionCode: '1036',
+      pickup: { mode, readyBy: at, promisedPrepMinutes: 20 },
+      timestamps: stamps(extra),
+    }) as unknown as Order
+
+  it('four steps, no driver', () => {
+    const t = getTracking(collect('preparing', 'scheduled', { acceptedAt: at }))
+    expect(t.steps.map((s) => s.label)).toEqual(['Order placed', 'Store accepted', 'Being prepared', 'Collected by you'])
+    expect(t.detail).toBe('Ready for 13:30 at Mama Thandi’s Spaza.')
+  })
+
+  it('ready: show the code', () => {
+    const t = getTracking(collect('ready', 'asap', { acceptedAt: at, readyAt: at }))
+    expect(t.headline).toBe('Ready to collect! 🎉')
+    expect(t.detail).toBe('Show your code 1036 at the counter at Mama Thandi’s Spaza.')
+    expect(customerStatusLabel(collect('ready'))).toBe('Ready to collect')
+  })
+
+  it('ASAP while waiting for the store', () => {
+    expect(getTracking(collect('pending', 'asap')).detail).toBe('Once accepted, it should be ready by about 13:30.')
+  })
+
+  it('collected ends it', () => {
+    const t = getTracking(collect('collected', 'scheduled', { acceptedAt: at, readyAt: at, collectedAt: at }))
+    expect(t.finished).toBe(true)
+    expect(t.steps.every((s) => s.state === 'done')).toBe(true)
   })
 })

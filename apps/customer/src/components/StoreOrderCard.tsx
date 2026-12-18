@@ -1,5 +1,6 @@
 import { StyleSheet, View } from 'react-native'
-import { formatRand, type OrderPricing } from '@repo/types'
+import { formatRand, type Fulfilment, type OrderPricing } from '@repo/types'
+import type { ReactNode } from 'react'
 import { AppText, Card, QuantityStepper, Tag, theme } from '@repo/ui'
 import { MAX_QUANTITY, useCart, type CartGroup } from '../lib/cart'
 import { usePricing } from '../lib/pricing'
@@ -10,13 +11,17 @@ export interface StoreOrderCardProps {
   pricing: OrderPricing
   /** Cart: quantities can be changed. Checkout: read-only. */
   editable?: boolean
+  /** Delivery (default) or collection (v0.15.0): changes the unit prices' markup and the fee lines. */
+  fulfilment?: Fulfilment
+  /** Checkout: the delivery/collection choice, shown under the store name. */
+  children?: ReactNode
 }
 
 /**
  * One store's part of the cart, with every fee on its own line.
  * Showing all fees before payment is the K&K promise, and a CPA requirement (spec §9.3).
  */
-export function StoreOrderCard({ group, pricing, editable }: StoreOrderCardProps) {
+export function StoreOrderCard({ group, pricing, editable, fulfilment = 'delivery', children }: StoreOrderCardProps) {
   const cart = useCart()
   const { unitPrice } = usePricing()
   const accent = theme.color.vertical[group.store.vertical]
@@ -29,12 +34,13 @@ export function StoreOrderCard({ group, pricing, editable }: StoreOrderCardProps
         </AppText>
         <Tag label={`${group.itemCount} ${group.itemCount === 1 ? 'item' : 'items'}`} color={accent} />
       </View>
+      {children}
 
       {group.lines.map((line) => (
         <View key={line.productId} style={styles.line}>
           <View style={{ flex: 1, gap: 2 }}>
             <AppText>{editable ? line.name : `${line.quantity} × ${line.name}`}</AppText>
-            <AppText variant="small">{formatRand(unitPrice(line.basePriceCents))} each</AppText>
+            <AppText variant="small">{formatRand(unitPrice(line.basePriceCents, fulfilment))} each</AppText>
           </View>
           {editable ? (
             <QuantityStepper
@@ -46,7 +52,7 @@ export function StoreOrderCard({ group, pricing, editable }: StoreOrderCardProps
               onChange={(qty) => cart.setQuantity(group.store, { id: line.productId, name: line.name, basePriceCents: line.basePriceCents }, qty)}
             />
           ) : (
-            <AppText variant="label">{formatRand(unitPrice(line.basePriceCents) * line.quantity)}</AppText>
+            <AppText variant="label">{formatRand(unitPrice(line.basePriceCents, fulfilment) * line.quantity)}</AppText>
           )}
         </View>
       ))}
@@ -54,7 +60,11 @@ export function StoreOrderCard({ group, pricing, editable }: StoreOrderCardProps
       <View style={styles.divider} />
       <Row label="Items" value={pricing.subtotalCents} />
       <Row label="Service fee" value={pricing.serviceFeeCents} />
-      <Row label="Delivery fee" value={pricing.deliveryFeeCents} />
+      {fulfilment === 'collection' ? (
+        <Row label="Delivery fee (you collect)" value={0} />
+      ) : (
+        <Row label="Delivery fee" value={pricing.deliveryFeeCents} />
+      )}
       {pricing.tipCents > 0 ? <Row label="Tip for your driver" value={pricing.tipCents} /> : null}
       <Row label={`Total for ${group.store.name}`} value={pricing.totalCents} strong />
     </Card>
