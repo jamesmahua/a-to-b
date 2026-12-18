@@ -5,6 +5,7 @@ import { ROLE_APPS } from '@repo/types'
 import { friendlyAuthError, sendPasswordReset, signInWithEmail, signInWithGoogle, useAuth } from '@repo/firebase'
 import { canSelfSignUp, safeNextPath, withNext } from './routes'
 import { AppText, Button, Card, Notice, Screen, Stack, TextField } from '@repo/ui'
+import { APP_VERSION, versionLabel } from './version'
 
 /** The same login screen in all four apps. Each app's role decides the title. */
 export function LoginScreen() {
@@ -119,6 +120,11 @@ export function LoginScreen() {
           />
         </Stack>
       ) : null}
+
+      {/* Which build this is (v0.13.1): handy when testing on several phones. */}
+      <AppText variant="small" center style={{ opacity: 0.6 }} selectable>
+        Klick&Kolleka {versionLabel(APP_VERSION)}
+      </AppText>
     </Screen>
   )
 }
