@@ -110,7 +110,7 @@ export function driverOptions(
   openOrders: Pick<Order, 'id' | 'code' | 'status'>[],
 ): DriverOption[] {
   const byId = new Map(openOrders.map((o) => [o.id, o]))
-  const area = [order.storeAddress.suburbId, order.deliveryAddress.suburbId]
+  const area = [order.storeAddress.suburbId, order.deliveryAddress?.suburbId]
 
   const options = drivers.map((driver): DriverOption => {
     const coversArea = driver.operatingSuburbIds.some((s) => area.includes(s))

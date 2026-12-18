@@ -84,7 +84,7 @@ export function AssignDriverSheet({ order, drivers, openOrders, onClose }: Assig
     >
       {order ? (
         <AppText variant="small">
-          Collect from {order.storeName}, {order.storeAddress.suburbName} → deliver to {order.deliveryAddress.suburbName}
+          Collect from {order.storeName}, {order.storeAddress.suburbName} → deliver to {order.deliveryAddress?.suburbName}
         </AppText>
       ) : null}
 

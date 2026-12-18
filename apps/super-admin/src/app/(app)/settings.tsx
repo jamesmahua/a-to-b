@@ -4,6 +4,7 @@ import { savePricing, useAuth, watchPricingConfig, watchPricingHistory, type Che
 import {
   PRICING_FIELDS,
   PRICING_FIELD_LABELS,
+  pricingValuesOf,
   formatPricingValue,
   isPercentField,
   pricingChanges,
@@ -24,10 +25,12 @@ const HINTS: Record<PricingField, string> = {
   deliveryFeeCents: 'Flat fee on each order, one per store.',
   commissionBps: 'Taken from the store’s share. 0 = the customer pays K&K’s fees.',
   driverDeliveryShareBps: 'How much of the delivery fee goes to the driver. Tips always go to the driver.',
+  collectionMarkupBps: 'Added to every product’s store price on collection orders.',
+  collectionServiceFeeCents: 'Flat fee on each collection order. Usually lower than on delivery.',
+  collectionCommissionBps: 'Taken from the store’s share on collection orders.',
 }
 
-const pick = (c: PricingConfig): PricingValues =>
-  Object.fromEntries(PRICING_FIELDS.map((f) => [f, c[f]])) as PricingValues
+const pick = (c: PricingConfig): PricingValues => pricingValuesOf(c)
 
 /**
  * Settings → Pricing (spec §10.5 step 5, v0.13.0): the default rates every

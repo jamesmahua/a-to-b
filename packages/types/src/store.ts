@@ -46,8 +46,18 @@ export interface Store {
   ownerUid: string
   phone: string
   address: Address
-  /** Suburbs this store delivers to. Customers query with `array-contains`. */
+  /**
+   * The suburbs whose customers see this store: where it delivers, and for a
+   * collection-only store where its customers come from (v0.15.0). Customers
+   * query with `array-contains`. The name stays for the existing index.
+   */
   deliverySuburbIds: string[]
+  /** Delivery, collection or both (v0.15.0). Missing on older stores = delivery only; use `storeOffers()`. */
+  offers?: StoreOffers
+  /** How long orders take, for collection pickup times (v0.15.0). Missing = the defaults; use `storePrep()`. */
+  prep?: StorePrep | null
+  /** No pickups in the last N minutes before closing (v0.15.0). Missing = 30. */
+  pickupCutoffMinutes?: number
   approval: StoreApproval
   /**
    * What the store sees about K&K's last decision, e.g. why it was rejected.
@@ -68,6 +78,28 @@ export interface Store {
   vendorTerms: VendorTermsAcceptance | null
   createdAt: TimestampLike
   updatedAt: TimestampLike
+}
+
+/** What the store offers its customers (v0.15.0). At least one is on. */
+export interface StoreOffers {
+  delivery: boolean
+  collection: boolean
+}
+
+/**
+ * The hybrid prep time (v0.15.0, decision #68). The owner sets `usualMinutes`
+ * in Settings; the store app keeps a running average of the last ~10 orders
+ * (accept → ready) here, because customers can't read other people's orders.
+ */
+export interface StorePrep {
+  /** "Usually ready in 15 min" (5–120). */
+  usualMinutes: number
+  /** Running average of recent accept → ready times (one decimal), or null before the first one. */
+  avgMinutes: number | null
+  /** How many orders the average covers (0–10). */
+  avgCount: number
+  /** "Busy: +15 min" until this time, or null. */
+  busyUntil: TimestampLike | null
 }
 
 export interface VendorTermsAcceptance {
@@ -108,6 +140,7 @@ export const STORE_REGISTRATION_FIELDS = [
   'hours',
   'categories',
   'vendorTerms',
+  'offers',
 ] as const
 
 /**
@@ -213,12 +246,81 @@ export const canEditRegistration = (approval: StoreApproval): boolean => approva
  * Things worth a look before approving. Hints only, never blockers: K&K
  * checks the store by phone, and the owner can fix most of these later.
  */
-export function storeReadinessHints(store: Pick<Store, 'description' | 'hours' | 'vendorTerms' | 'deliverySuburbIds'>): string[] {
+export function storeReadinessHints(
+  store: Pick<Store, 'description' | 'hours' | 'vendorTerms' | 'deliverySuburbIds'> & Pick<Partial<Store>, 'offers'>,
+): string[] {
   const hints: string[] = []
   if (!store.vendorTerms) hints.push('No vendor terms on record (added before in-app registration).')
   else if (store.vendorTerms.version !== STORE_VENDOR_TERMS_VERSION) hints.push('Agreed to an older version of the vendor terms.')
   if (!store.description?.trim()) hints.push('No description for customers.')
   if (!Object.values(store.hours).some((d) => d !== null)) hints.push('Closed every day in its opening hours.')
-  if (store.deliverySuburbIds.length === 0) hints.push('No delivery suburbs.')
+  if (store.deliverySuburbIds.length === 0) {
+    hints.push(storeOffers(store).delivery ? 'No delivery suburbs.' : 'No suburbs for its customers.')
+  }
   return hints
 }
+
+// ── Delivery and collection (spec §12.2, v0.15.0) ────────────────────────────
+
+/** What a store offers. Stores from before v0.15.0 deliver only. */
+export function storeOffers(store: Pick<Partial<Store>, 'offers'>): StoreOffers {
+  const o = store.offers
+  if (!o || (!o.delivery && !o.collection)) return { delivery: true, collection: false }
+  return { delivery: o.delivery === true, collection: o.collection === true }
+}
+
+export type StoreOfferChoice = 'both' | 'delivery' | 'collection'
+
+export const STORE_OFFER_CHOICES: StoreOfferChoice[] = ['both', 'delivery', 'collection']
+
+export const STORE_OFFER_LABELS: Record<StoreOfferChoice, string> = {
+  both: 'Delivery and collection',
+  delivery: 'Delivery only',
+  collection: 'Collection only',
+}
+
+export const STORE_OFFER_HINTS: Record<StoreOfferChoice, string> = {
+  both: 'A Klick&Kolleka driver delivers, or customers order ahead and collect.',
+  delivery: 'A Klick&Kolleka driver brings the order to the customer.',
+  collection: 'Customers order ahead and collect at your counter. No driver.',
+}
+
+export const offerChoiceOf = (offers: StoreOffers): StoreOfferChoice =>
+  offers.delivery && offers.collection ? 'both' : offers.collection ? 'collection' : 'delivery'
+
+export const offersFromChoice = (choice: StoreOfferChoice): StoreOffers => ({
+  delivery: choice !== 'collection',
+  collection: choice !== 'delivery',
+})
+
+/** "Delivery · Collect", for store cards. */
+export function storeOffersLabel(store: Pick<Partial<Store>, 'offers'>): string {
+  const o = storeOffers(store)
+  return [o.delivery && 'Delivery', o.collection && 'Collect'].filter(Boolean).join(' · ')
+}
+
+/** Choices and limits for the store's Settings (rules match). */
+export const PREP_MINUTE_CHOICES = [5, 10, 15, 20, 30, 45, 60, 90] as const
+export const PREP_MINUTES_MIN = 5
+export const PREP_MINUTES_MAX = 120
+export const DEFAULT_PREP_MINUTES = 15
+/** How many recent orders the running average covers. */
+export const PREP_AVERAGE_ORDERS = 10
+export const PICKUP_CUTOFF_CHOICES = [15, 30, 45, 60] as const
+export const DEFAULT_PICKUP_CUTOFF_MINUTES = 30
+/** "Busy: +15 min" adds this, for this long. */
+export const BUSY_EXTRA_MINUTES = 15
+export const BUSY_FOR_MINUTES = 60
+
+export function storePrep(store: Pick<Partial<Store>, 'prep'>): StorePrep {
+  const p = store.prep
+  return {
+    usualMinutes: p?.usualMinutes ?? DEFAULT_PREP_MINUTES,
+    avgMinutes: p?.avgMinutes ?? null,
+    avgCount: p?.avgCount ?? 0,
+    busyUntil: p?.busyUntil ?? null,
+  }
+}
+
+export const storePickupCutoff = (store: Pick<Partial<Store>, 'pickupCutoffMinutes'>): number =>
+  store.pickupCutoffMinutes ?? DEFAULT_PICKUP_CUTOFF_MINUTES

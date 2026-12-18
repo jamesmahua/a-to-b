@@ -13,6 +13,8 @@ import {
   VERTICALS,
   VERTICAL_LABELS,
   WEEKDAYS,
+  storeOffers,
+  type StoreOffers,
   type OpeningHours,
   type Store,
   type Suburb,
@@ -63,6 +65,8 @@ export interface RegisterForm {
   suburbId: string | null
   deliverySuburbIds: string[]
   hours: Record<Weekday, DayHours>
+  /** Delivery, collection or both (v0.15.0). */
+  offers: StoreOffers
   acceptTerms: boolean
 }
 
@@ -86,6 +90,7 @@ export function emptyForm(): RegisterForm {
     suburbId: null,
     deliverySuburbIds: [],
     hours: defaultHours(),
+    offers: { delivery: true, collection: false },
     acceptTerms: false,
   }
 }
@@ -107,6 +112,7 @@ export function formFromStore(store: Store): RegisterForm {
     suburbId: store.address?.suburbId ?? null,
     deliverySuburbIds: store.deliverySuburbIds ?? [],
     hours,
+    offers: storeOffers(store),
     acceptTerms: store.vendorTerms?.version === STORE_VENDOR_TERMS_VERSION,
   }
 }
@@ -228,6 +234,7 @@ export function toRegistrationInput(form: RegisterForm, suburbs: Pick<Suburb, 'i
     address: { line1: form.line1.trim(), line2: form.line2.trim() || null, suburbId: suburb.id, suburbName: suburb.name },
     deliverySuburbIds: form.deliverySuburbIds.filter((id) => known.has(id)),
     hours,
+    offers: form.offers,
   }
 }
 

@@ -926,6 +926,7 @@ describe('store registration', () => {
     categories: [{ id: 'meals', name: 'Meals', sort: 1 }],
     imageUrl: null,
     vendorTerms: { version: '2026-12-17', acceptedAt: serverTimestamp(), acceptedByUid: owner },
+    offers: { delivery: true, collection: true },
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
     ...extra,
@@ -970,6 +971,22 @@ describe('store registration', () => {
       register('newOwner', 's3', { vendorTerms: { version: '2026-12-17', acceptedAt: serverTimestamp(), acceptedByUid: 'other' } }),
     )
     await assertFails(setDoc(doc(as('newOwner'), 'stores/s4'), registration('other', 's4')))
+  })
+
+  it('asks what the store offers: delivery, collection or both, at least one (v0.15.0)', async () => {
+    await assertSucceeds(register('newOwner', 's1', { offers: { delivery: false, collection: true } }))
+  })
+
+  it('refuses a store that offers nothing, or no answer at all', async () => {
+    await assertFails(register('newOwner', 's1', { offers: { delivery: false, collection: false } }))
+    await assertFails(register('newOwner', 's2', { offers: { delivery: true } }))
+    const { offers: _o, ...withoutOffers } = registration('newOwner', 's3')
+    void _o
+    const db = as('newOwner')
+    const batch = writeBatch(db)
+    batch.set(doc(db, 'stores/s3'), withoutOffers)
+    batch.update(doc(db, 'users/newOwner'), { storeId: 's3', updatedAt: serverTimestamp() })
+    await assertFails(batch.commit())
   })
 
   it('one store per account: no second store once linked', async () => {
@@ -1078,5 +1095,183 @@ describe('store approvals', () => {
     )
     await assertSucceeds(updateDoc(ownerRef(), { tradingStatus: 'open', updatedAt: serverTimestamp() }))
     await assertFails(updateDoc(ownerRef(), { approval: 'pending', updatedAt: serverTimestamp() }))
+  })
+})
+
+// ── Collection orders (v0.15.0) ──────────────────────────────────────────────
+
+describe('collection orders', () => {
+  const collectPricing = calculateOrderPricing([{ basePriceCents: 2000, quantity: 2 }], DEFAULT_PRICING, 0, 'collection')
+  const inMinutes = (m: number) => Timestamp.fromMillis(Date.now() + m * 60_000)
+  const pickup = (extra: Record<string, unknown> = {}) => ({ mode: 'scheduled', readyBy: inMinutes(60), promisedPrepMinutes: 15, ...extra })
+  const collectionOrder = (extra: Record<string, unknown> = {}) => ({
+    ...baseOrder(),
+    fulfilment: 'collection',
+    pickup: pickup(),
+    deliveryAddress: null,
+    deliveryInstructions: null,
+    pricing: collectPricing,
+    ...extra,
+  })
+  const create = (db: Firestore, extra: Record<string, unknown> = {}) =>
+    setDoc(doc(db, 'orders/order1'), {
+      ...collectionOrder(extra),
+      timestamps: { ...emptyStamps, createdAt: serverTimestamp() },
+      updatedAt: serverTimestamp(),
+    })
+  const offers = (delivery: boolean, collection: boolean) =>
+    seed(async (db) => updateDoc(doc(db, 'stores/store1'), { offers: { delivery, collection } }))
+
+  it('a customer orders for collection from a store that offers it', async () => {
+    await offers(true, true)
+    await assertSucceeds(create(as('customer')))
+    await assertSucceeds(create(as('customer'), { pickup: pickup({ mode: 'asap', readyBy: inMinutes(15) }) }))
+  })
+
+  it('not from a store that only delivers (older stores without the field count as delivery only)', async () => {
+    await assertFails(create(as('customer')))
+    await offers(true, false)
+    await assertFails(create(as('customer')))
+  })
+
+  it('a collection-only store refuses delivery orders', async () => {
+    await offers(false, true)
+    await assertFails(
+      setDoc(doc(as('customer'), 'orders/order1'), {
+        ...baseOrder(),
+        timestamps: { ...emptyStamps, createdAt: serverTimestamp() },
+        updatedAt: serverTimestamp(),
+      }),
+    )
+  })
+
+  it('collection orders carry no address and a pickup time later today', async () => {
+    await offers(true, true)
+    await assertFails(create(as('customer'), { deliveryAddress: baseStore().address }))
+    await assertFails(create(as('customer'), { deliveryInstructions: 'Gate 2' }))
+    await assertFails(create(as('customer'), { pickup: null }))
+    await assertFails(create(as('customer'), { pickup: pickup({ readyBy: inMinutes(-5) }) }))
+    await assertFails(create(as('customer'), { pickup: pickup({ readyBy: inMinutes(60 * 24) }) }))
+    await assertFails(create(as('customer'), { pickup: pickup({ mode: 'tomorrow' }) }))
+    await assertFails(create(as('customer'), { pickup: pickup({ extra: 1 }) }))
+    await assertFails(create(as('customer'), { fulfilment: 'drone' }))
+  })
+
+  it('delivery orders can’t carry a pickup time', async () => {
+    await offers(true, true)
+    await assertFails(
+      setDoc(doc(as('customer'), 'orders/order1'), {
+        ...baseOrder({ fulfilment: 'delivery', pickup: pickup() }),
+        timestamps: { ...emptyStamps, createdAt: serverTimestamp() },
+        updatedAt: serverTimestamp(),
+      }),
+    )
+  })
+
+  it('collection orders use the collection fee: no delivery fee, tip or driver pay', async () => {
+    await offers(true, true)
+    expect(collectPricing.serviceFeeCents).toBe(500)
+    await assertFails(create(as('customer'), { pricing: pricing })) // delivery fees
+    await assertFails(
+      create(as('customer'), {
+        pricing: { ...collectPricing, serviceFeeCents: 0, totalCents: collectPricing.totalCents - 500, platformRevenueCents: collectPricing.platformRevenueCents - 500 },
+      }),
+    )
+    await assertFails(
+      create(as('customer'), {
+        pricing: { ...collectPricing, tipCents: 1000, totalCents: collectPricing.totalCents + 1000, driverPayoutCents: 1000 },
+      }),
+    )
+  })
+
+  it('follows the collection service fee saved in pricing', async () => {
+    await offers(true, true)
+    await seed(async (db) => updateDoc(doc(db, 'config/pricing'), { collectionServiceFeeCents: 300 }))
+    await assertFails(create(as('customer')))
+    const cheaper = calculateOrderPricing([{ basePriceCents: 2000, quantity: 2 }], { ...DEFAULT_PRICING, collectionServiceFeeCents: 300 }, 0, 'collection')
+    await assertSucceeds(create(as('customer'), { pricing: cheaper }))
+  })
+
+  const put = (extra: Record<string, unknown>) =>
+    seed(async (db) => setDoc(doc(db, 'orders/order1'), collectionOrder(extra)))
+  const move = (db: Firestore, status: string, stampKey: string) =>
+    updateDoc(doc(db, 'orders/order1'), {
+      status,
+      [`timestamps.${stampKey}`]: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+
+  it('the store hands it over: ready → collected', async () => {
+    await put({ status: 'ready', payment: { provider: 'demo', status: 'paid', reference: 'DEMO-1' } })
+    await assertFails(move(as('otherStoreAdmin'), 'collected', 'collectedAt'))
+    await assertFails(move(as('customer'), 'collected', 'collectedAt'))
+    await assertSucceeds(move(as('storeAdmin'), 'collected', 'collectedAt'))
+  })
+
+  it('a delivery order can’t be marked collected by the store', async () => {
+    await seed(async (db) => setDoc(doc(db, 'orders/order1'), baseOrder({ status: 'ready' })))
+    await assertFails(move(as('storeAdmin'), 'collected', 'collectedAt'))
+  })
+
+  it('no driver can move a collection order, even if one were assigned', async () => {
+    await put({ status: 'ready', driverUid: 'driver' })
+    await assertFails(move(as('driver'), 'out_for_delivery', 'collectedAt'))
+  })
+
+  it('collected is the end: nothing moves it on', async () => {
+    await put({ status: 'collected' })
+    await assertFails(move(as('storeAdmin'), 'ready', 'readyAt'))
+    await assertFails(move(as('customer'), 'cancelled', 'cancelledAt'))
+  })
+})
+
+describe('store delivery and collection settings', () => {
+  const settings = (who: string, change: Record<string, unknown>, storeId = 'store1') =>
+    updateDoc(doc(as(who), `stores/${storeId}`), { ...change, updatedAt: serverTimestamp() })
+  const prep = (extra: Record<string, unknown> = {}) => ({ usualMinutes: 15, avgMinutes: null, avgCount: 0, busyUntil: null, ...extra })
+
+  it('the owner sets what they offer, their prep time and last pickup', async () => {
+    await assertSucceeds(
+      settings('storeAdmin', { offers: { delivery: true, collection: true }, prep: prep(), pickupCutoffMinutes: 30 }),
+    )
+    await assertSucceeds(settings('storeAdmin', { offers: { delivery: false, collection: true } }))
+  })
+
+  it('the store app keeps the running average and Busy', async () => {
+    await assertSucceeds(settings('storeAdmin', { prep: prep({ avgMinutes: 18.4, avgCount: 3 }) }))
+    await assertSucceeds(settings('storeAdmin', { prep: prep({ busyUntil: Timestamp.fromMillis(Date.now() + 60 * 60_000) }) }))
+  })
+
+  it('checks the values', async () => {
+    await assertFails(settings('storeAdmin', { offers: { delivery: false, collection: false } }))
+    await assertFails(settings('storeAdmin', { offers: { delivery: 'yes', collection: true } }))
+    await assertFails(settings('storeAdmin', { prep: prep({ usualMinutes: 2 }) }))
+    await assertFails(settings('storeAdmin', { prep: prep({ usualMinutes: 300 }) }))
+    await assertFails(settings('storeAdmin', { prep: prep({ avgCount: 11 }) }))
+    await assertFails(settings('storeAdmin', { prep: prep({ busyUntil: Timestamp.fromMillis(Date.now() + 24 * 3600_000) }) }))
+    await assertFails(settings('storeAdmin', { prep: prep({ extra: 1 }) }))
+    await assertFails(settings('storeAdmin', { pickupCutoffMinutes: 500 }))
+    await assertFails(updateDoc(doc(as('storeAdmin'), 'stores/store1'), { pickupCutoffMinutes: 30, updatedAt: now }))
+  })
+
+  it('nothing else alongside, and only the owner', async () => {
+    await assertFails(settings('storeAdmin', { prep: prep(), approval: 'approved', name: 'New name' }))
+    await assertFails(settings('storeAdmin', { prep: prep(), tradingStatus: 'open' }))
+    await assertFails(settings('otherStoreAdmin', { prep: prep() }))
+    await assertFails(settings('customer', { prep: prep() }))
+  })
+
+  it('pricing: the collection rates are saved and checked with the rest', async () => {
+    const save = (extra: Record<string, unknown>) => {
+      const db = as('admin')
+      const batch = writeBatch(db)
+      const values = { ...DEFAULT_PRICING, version: 2, ...extra }
+      batch.set(doc(db, 'config/pricing'), { ...values, updatedAt: serverTimestamp(), updatedBy: 'admin', updatedByName: 'Tumi' })
+      batch.set(doc(db, 'pricingHistory/2'), { ...values, changedBy: 'admin', changedByName: 'Tumi', changedAt: serverTimestamp() })
+      return batch.commit()
+    }
+    await assertFails(save({ collectionServiceFeeCents: 6000 }))
+    await assertFails(save({ collectionMarkupBps: -1 }))
+    await assertSucceeds(save({ collectionServiceFeeCents: 300 }))
   })
 })

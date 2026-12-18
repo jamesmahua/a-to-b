@@ -56,14 +56,17 @@ export function JobCard({ order, onCollect, onDeliver }: JobCardProps) {
       {moves.includes('out_for_delivery') ? <Button label="I’ve collected it" onPress={onCollect} /> : null}
       {moves.includes('delivered') ? <Button label="Delivered" onPress={onDeliver} /> : null}
 
-      <Place
-        heading="Drop off"
-        name={order.customerFirstName}
-        address={order.deliveryAddress}
-        note={order.deliveryInstructions}
-        directionsLabel={`Directions to ${order.customerFirstName}`}
-        primary={delivering}
-      />
+      {/* Drivers only get delivery orders, which always have an address (v0.15.0: collection orders have none). */}
+      {order.deliveryAddress ? (
+        <Place
+          heading="Drop off"
+          name={order.customerFirstName}
+          address={order.deliveryAddress}
+          note={order.deliveryInstructions}
+          directionsLabel={`Directions to ${order.customerFirstName}`}
+          primary={delivering}
+        />
+      ) : null}
 
       <Place
         heading="Pick up"

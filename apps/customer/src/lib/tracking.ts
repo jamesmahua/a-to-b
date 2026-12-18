@@ -78,6 +78,7 @@ export const CUSTOMER_STATUS_LABELS: Record<OrderStatus, string> = {
   ready: 'Waiting for driver',
   out_for_delivery: 'On the way',
   delivered: 'Delivered',
+  collected: 'Collected',
   rejected: 'Declined',
   cancelled: 'Cancelled',
 }
@@ -95,6 +96,7 @@ const DONE_COUNT: Record<OrderStatus, number> = {
   ready: 3,
   out_for_delivery: 4,
   delivered: 5,
+  collected: 4, // collection orders (v0.15.0); their own timeline comes with the customer step
   rejected: 1, // the store said no after payment
   cancelled: 0, // worked out from the timestamps below
 }
@@ -128,6 +130,7 @@ export function getTracking(
     ready: ['Packed and waiting for the driver', order.driverFirstName ? `${driver} is on the way to the store.` : null],
     out_for_delivery: [`${driver} is on the way`, 'Keep your phone nearby.'],
     delivered: ['Delivered. Enjoy! 🎉', null],
+    collected: ['Collected. Enjoy! 🎉', null],
     rejected: [
       `${storeName} couldn’t take this order`,
       order.rejectReason ? `Reason: ${REJECT_REASON_LABELS[order.rejectReason]}.` : null,
@@ -140,7 +143,7 @@ export function getTracking(
     headline,
     detail,
     steps,
-    finished: ended || status === 'delivered',
+    finished: ended || status === 'delivered' || status === 'collected',
     problem: ended,
     refund: ended ? refundLine(order.payment) : null,
   }

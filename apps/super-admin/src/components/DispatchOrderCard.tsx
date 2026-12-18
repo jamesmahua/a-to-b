@@ -39,7 +39,7 @@ export function DispatchOrderCard({ order, now, onAssign, onCancel }: DispatchOr
 
       <View style={{ gap: 2 }}>
         <AppText variant="label" style={{ fontSize: theme.text.base }}>
-          {order.storeName} → {order.deliveryAddress.suburbName}
+          {order.storeName} → {order.deliveryAddress?.suburbName ?? 'collecting'}
         </AppText>
         <AppText variant="small">
           Collect: {order.storeAddress.line1}, {order.storeAddress.suburbName}

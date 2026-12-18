@@ -63,7 +63,7 @@ export function CancelOrderSheet({ order, onClose }: CancelOrderSheetProps) {
       {error ? <Notice tone="danger">{error}</Notice> : null}
       {order ? (
         <AppText variant="small">
-          {order.storeName} → {order.customerFirstName}, {order.deliveryAddress.suburbName}
+          {order.storeName} → {order.customerFirstName}, {order.deliveryAddress?.suburbName ?? 'collecting'}
         </AppText>
       ) : null}
       <View style={{ gap: theme.space[2] }} accessibilityRole="radiogroup">

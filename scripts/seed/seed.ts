@@ -21,7 +21,7 @@ import {
   DEFAULT_PRICING,
   buildKeywords,
   calculateOrderPricing,
-  getCustomerUnitPrice,
+  customerUnitPriceFor,
   CURRENT_TERMS_VERSION,
   type OrderStatus,
   type Role,
@@ -129,6 +129,9 @@ async function seedStore(s: SeedStore, ownerUid: string) {
     approval: 'approved',
     tradingStatus: 'open',
     hours: s.hours,
+    offers: s.offers ?? { delivery: true, collection: false },
+    prep: s.prep ? { ...s.prep, busyUntil: null } : null,
+    pickupCutoffMinutes: 30,
     categories,
     imageUrl: null,
     vendorTerms: null, // demo stores were set up by K&K, not registered in the app
@@ -183,6 +186,7 @@ async function seedRegistrationAccounts(store3Uid: string, store4Uid: string) {
     approval: 'pending',
     tradingStatus: 'closed',
     hours: PENDING.hours,
+    offers: PENDING.offers,
     categories,
     imageUrl: null,
     vendorTerms: { version: STORE_VENDOR_TERMS_VERSION, acceptedAt: minutesAgo(60 * 3), acceptedByUid: store4Uid },
@@ -200,7 +204,17 @@ async function seedOrders(customerUid: string, driverUid: string) {
       return { p, quantity }
     })
 
-  const scenarios: { id: string; code: string; status: OrderStatus; ageMin: number; items: [string, number][]; driver?: boolean; note?: string }[] = [
+  const scenarios: {
+    id: string
+    code: string
+    status: OrderStatus
+    ageMin: number
+    items: [string, number][]
+    driver?: boolean
+    note?: string
+    /** Collection orders (v0.15.0): ASAP or a chosen time, `inMin` minutes from now. */
+    collect?: { mode: 'asap' | 'scheduled'; inMin: number }
+  }[] = [
     { id: 'demo-order-1', code: 'KK-4821', status: 'pending', ageMin: 2, items: [['Albany', 2], ['Clover Full Cream', 1], ['Large Eggs', 1]], note: 'Please check the eggs aren’t cracked' },
     { id: 'demo-order-2', code: 'KK-4822', status: 'pending', ageMin: 6, items: [['Coca-Cola', 1], ['Simba', 2]] },
     { id: 'demo-order-3', code: 'KK-4817', status: 'preparing', ageMin: 14, items: [['Iwisa', 1], ['Lucky Star', 2], ['Sunfoil', 1]] },
@@ -209,19 +223,29 @@ async function seedOrders(customerUid: string, driverUid: string) {
     { id: 'demo-order-6', code: 'KK-4790', status: 'delivered', ageMin: 180, items: [['Sasko', 1], ['Rama', 1], ['Clover Amasi', 1]], driver: true },
     { id: 'demo-order-7', code: 'KK-4788', status: 'rejected', ageMin: 240, items: [['Lion Matches', 3]] },
     { id: 'demo-order-8', code: 'KK-4785', status: 'cancelled', ageMin: 300, items: [['Bar One', 4]] },
+    // Collection orders (v0.15.0): the board shows "For …" / "ASAP · by …"; dispatch ignores them.
+    { id: 'demo-order-9', code: 'KK-4830', status: 'pending', ageMin: 1, items: [['Albany', 1], ['Clover Full Cream', 1]], collect: { mode: 'asap', inMin: 19 } },
+    { id: 'demo-order-10', code: 'KK-4831', status: 'preparing', ageMin: 10, items: [['Coca-Cola', 2], ['Simba', 3]], collect: { mode: 'scheduled', inMin: 45 } },
+    { id: 'demo-order-11', code: 'KK-4832', status: 'ready', ageMin: 22, items: [['Iwisa', 1], ['Sunfoil', 1]], collect: { mode: 'asap', inMin: -2 } },
+    { id: 'demo-order-12', code: 'KK-4826', status: 'collected', ageMin: 150, items: [['Sasko', 2]], collect: { mode: 'scheduled', inMin: -120 } },
   ]
 
   const order: OrderStatus[] = ['awaiting_payment', 'pending', 'preparing', 'ready', 'out_for_delivery', 'delivered']
-  const reached = (s: OrderStatus, step: OrderStatus) => order.indexOf(s) >= order.indexOf(step)
+  // `collected` ends a collection order where `out_for_delivery` would come.
+  const rank = (s: OrderStatus) => order.indexOf(s === 'collected' ? 'out_for_delivery' : s)
+  const reached = (s: OrderStatus, step: OrderStatus) => rank(s) >= rank(step)
 
   const address = { line1: '22 Pretoria Rd', line2: null, suburbId: 'northmead', suburbName: suburbName('northmead') }
   const storeAddress = { line1: store.line1, line2: null, suburbId: slug(store.suburb), suburbName: store.suburb }
 
   for (const [i, sc] of scenarios.entries()) {
     const lines = pick(sc.items)
+    const fulfilment = sc.collect ? 'collection' : 'delivery'
     const pricing = calculateOrderPricing(
       lines.map(({ p, quantity }) => ({ basePriceCents: Math.round(p.price * 100), quantity })),
       DEFAULT_PRICING,
+      0,
+      fulfilment,
     )
     const t = (offset: number) => minutesAgo(Math.max(sc.ageMin - offset, 0))
     const paid = sc.status !== 'awaiting_payment'
@@ -236,18 +260,22 @@ async function seedOrders(customerUid: string, driverUid: string) {
       storeAddress,
       items: lines.map(({ p, quantity }) => {
         const base = Math.round(p.price * 100)
-        const unit = getCustomerUnitPrice(base, DEFAULT_PRICING)
+        const unit = customerUnitPriceFor(base, DEFAULT_PRICING, fulfilment)
         return { productId: slug(p.name), name: p.name, quantity, unitBasePriceCents: base, unitPriceCents: unit, lineTotalCents: unit * quantity }
       }),
       itemCount: lines.reduce((n, l) => n + l.quantity, 0),
       pricing,
-      deliveryAddress: address,
-      deliveryInstructions: 'Blue gate, ring twice',
+      fulfilment,
+      pickup: sc.collect
+        ? { mode: sc.collect.mode, readyBy: Timestamp.fromMillis(Date.now() + sc.collect.inMin * 60_000), promisedPrepMinutes: 20 }
+        : null,
+      deliveryAddress: sc.collect ? null : address,
+      deliveryInstructions: sc.collect ? null : 'Blue gate, ring twice',
       customerNote: sc.note ?? null,
       status: sc.status,
       driverUid: sc.driver ? driverUid : null,
       driverFirstName: sc.driver ? 'Demo' : null,
-      collectionCode: String(1000 + i * 1111).slice(-4),
+      collectionCode: String(1000 + i * 1111 + (i > 7 ? 37 : 0)).slice(-4),
       payment: { provider: 'demo', status: paid ? 'paid' : 'unpaid', reference: paid ? `DEMO-${sc.id}` : null },
       rejectReason: sc.status === 'rejected' ? 'out_of_stock' : null,
       cancellation: sc.status === 'cancelled' ? { by: 'customer', reason: 'Ordered by mistake' } : null,
@@ -403,7 +431,7 @@ async function main() {
   console.log('✔ 2 driver applications: driver4@ waiting, driver5@ being checked')
 
   await seedOrders(uids.customer!, uids.driver!)
-  console.log('✔ 8 orders (one in every status)')
+  console.log('✔ 12 orders (one in every status, plus 4 collection orders)')
 
   console.log('\nDemo logins (password for all: ' + (real ? 'the SEED_DEMO_PASSWORD you set' : DEMO_PASSWORD) + ')')
   for (const a of ACCOUNTS) console.log(`  ${a.role.padEnd(12)} ${a.email}`)

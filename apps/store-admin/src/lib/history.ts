@@ -47,7 +47,8 @@ export function rangeBounds(range: HistoryRange, now: Date): { since: Date; unti
 }
 
 /** Handed to the driver (or delivered): the store has done its part and earns its payout. */
-export const EARNING_STATUSES: OrderStatus[] = ['out_for_delivery', 'delivered']
+/** The order has left the store: with a driver, delivered, or collected by the customer (v0.15.0). */
+export const EARNING_STATUSES: OrderStatus[] = ['out_for_delivery', 'delivered', 'collected']
 /** Still on the board. */
 export const OPEN_STATUSES: OrderStatus[] = ['pending', 'preparing', 'ready']
 
@@ -113,6 +114,7 @@ export const HISTORY_STATUS_LABELS: Partial<Record<OrderStatus, string>> = {
   ready: 'Ready',
   out_for_delivery: 'Collected',
   delivered: 'Delivered',
+  collected: 'Collected by customer',
   rejected: 'Declined',
   cancelled: 'Cancelled',
 }

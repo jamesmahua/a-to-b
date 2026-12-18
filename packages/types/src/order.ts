@@ -6,7 +6,8 @@ import type { Role } from './roles'
 /**
  * Order lifecycle.
  *
- *   awaiting_payment → pending → preparing → ready → out_for_delivery → delivered
+ *   Delivery:   awaiting_payment → pending → preparing → ready → out_for_delivery → delivered
+ *   Collection: awaiting_payment → pending → preparing → ready → collected   (v0.15.0, no driver)
  *
  * Other endings: `rejected` (store, from pending) and `cancelled`.
  * Driver assignment is the `driverUid` field, not a status, so super admin can
@@ -19,12 +20,29 @@ export const ORDER_STATUSES = [
   'ready',
   'out_for_delivery',
   'delivered',
+  'collected',
   'rejected',
   'cancelled',
 ] as const
 export type OrderStatus = (typeof ORDER_STATUSES)[number]
 
-export const TERMINAL_STATUSES: readonly OrderStatus[] = ['delivered', 'rejected', 'cancelled']
+export const TERMINAL_STATUSES: readonly OrderStatus[] = ['delivered', 'collected', 'rejected', 'cancelled']
+
+/** How the customer gets the order (v0.15.0). Orders from before v0.15.0 have no field: delivery. */
+export const FULFILMENTS = ['delivery', 'collection'] as const
+export type Fulfilment = (typeof FULFILMENTS)[number]
+
+export const FULFILMENT_LABELS: Record<Fulfilment, string> = {
+  delivery: 'Delivery',
+  collection: 'Collect',
+}
+
+/** Delivery or collection, for any order (old orders count as delivery). */
+export const orderFulfilment = (order: { fulfilment?: Fulfilment | null }): Fulfilment =>
+  order.fulfilment === 'collection' ? 'collection' : 'delivery'
+
+export const isCollectionOrder = (order: { fulfilment?: Fulfilment | null }): boolean =>
+  orderFulfilment(order) === 'collection'
 
 /** Plain-language labels. Each app can override wording, but these are the defaults. */
 export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
@@ -34,14 +52,17 @@ export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   ready: 'Ready for collection',
   out_for_delivery: 'On the way',
   delivered: 'Delivered',
+  collected: 'Collected',
   rejected: 'Declined by store',
   cancelled: 'Cancelled',
 }
 
+type TransitionTable = Record<OrderStatus, Partial<Record<OrderStatus, readonly Role[]>>>
+
 /**
- * Who may move an order from one status to the next.
- * This table is the single source of truth: the apps use it to show buttons,
- * and firestore.rules enforces the same table (keep them in step).
+ * Who may move a DELIVERY order from one status to the next.
+ * These tables are the single source of truth: the apps use them to show buttons,
+ * and firestore.rules enforces the same tables (keep them in step).
  */
 export const ORDER_TRANSITIONS: Record<OrderStatus, Partial<Record<OrderStatus, readonly Role[]>>> = {
   awaiting_payment: {
@@ -68,17 +89,34 @@ export const ORDER_TRANSITIONS: Record<OrderStatus, Partial<Record<OrderStatus, 
     cancelled: ['super_admin'],
   },
   delivered: {},
+  collected: {},
   rejected: {},
   cancelled: {},
 }
 
-export function canTransition(role: Role, from: OrderStatus, to: OrderStatus): boolean {
-  return ORDER_TRANSITIONS[from][to]?.includes(role) ?? false
+/**
+ * COLLECTION orders (v0.15.0): the same until `ready`; then the store hands the
+ * order to the customer and marks it `collected`. No driver ever touches it.
+ */
+export const COLLECTION_TRANSITIONS: TransitionTable = {
+  ...ORDER_TRANSITIONS,
+  ready: {
+    collected: ['store_admin', 'super_admin'],
+    cancelled: ['super_admin'],
+  },
+  out_for_delivery: {},
+}
+
+export const transitionsFor = (fulfilment: Fulfilment = 'delivery'): TransitionTable =>
+  fulfilment === 'collection' ? COLLECTION_TRANSITIONS : ORDER_TRANSITIONS
+
+export function canTransition(role: Role, from: OrderStatus, to: OrderStatus, fulfilment: Fulfilment = 'delivery'): boolean {
+  return transitionsFor(fulfilment)[from][to]?.includes(role) ?? false
 }
 
 /** The statuses a given role can move this order to right now. Use it to decide which buttons to show. */
-export function nextStatusesFor(role: Role, from: OrderStatus): OrderStatus[] {
-  return (Object.entries(ORDER_TRANSITIONS[from]) as [OrderStatus, readonly Role[]][])
+export function nextStatusesFor(role: Role, from: OrderStatus, fulfilment: Fulfilment = 'delivery'): OrderStatus[] {
+  return (Object.entries(transitionsFor(fulfilment)[from]) as [OrderStatus, readonly Role[]][])
     .filter(([, roles]) => roles.includes(role))
     .map(([to]) => to)
 }
@@ -91,12 +129,18 @@ export const STATUS_TIMESTAMP_KEY: Record<OrderStatus, keyof OrderTimestamps> = 
   ready: 'readyAt',
   out_for_delivery: 'collectedAt',
   delivered: 'deliveredAt',
+  /** Collection orders: when the customer took the order (delivery orders use it for the driver's pickup). */
+  collected: 'collectedAt',
   rejected: 'rejectedAt',
   cancelled: 'cancelledAt',
 }
 
 /** Super admin can assign or change a driver while the order is in one of these. */
 export const DRIVER_ASSIGNABLE_STATUSES: readonly OrderStatus[] = ['pending', 'preparing', 'ready']
+
+/** Delivery orders only: collection orders never get a driver (v0.15.0). */
+export const needsDriver = (order: { fulfilment?: Fulfilment | null; status: OrderStatus }): boolean =>
+  !isCollectionOrder(order) && DRIVER_ASSIGNABLE_STATUSES.includes(order.status)
 
 /** Tap-to-choose reasons, so store admins don't have to type. */
 export const REJECT_REASONS = ['out_of_stock', 'too_busy', 'closing_soon', 'other'] as const
@@ -125,6 +169,7 @@ export interface OrderTimestamps {
   paidAt: TimestampLike | null
   acceptedAt: TimestampLike | null
   readyAt: TimestampLike | null
+  /** Delivery: the driver picked it up. Collection: the customer took it. */
   collectedAt: TimestampLike | null
   deliveredAt: TimestampLike | null
   rejectedAt: TimestampLike | null
@@ -174,7 +219,13 @@ export interface Order {
   itemCount: number
   pricing: OrderPricing
 
-  deliveryAddress: Address
+  /** Delivery or collection (v0.15.0). Missing on older orders = delivery; use `orderFulfilment()`. */
+  fulfilment?: Fulfilment
+  /** Collection orders only: when the customer comes. `null` for delivery. */
+  pickup?: OrderPickup | null
+
+  /** Where the driver delivers. `null` on collection orders: K&K doesn't need the address (POPIA). */
+  deliveryAddress: Address | null
   /** "Gate code 1234", "Leave with the neighbour" */
   deliveryInstructions: string | null
   /** Note to the store: "No onions please" */
@@ -183,7 +234,11 @@ export interface Order {
   status: OrderStatus
   driverUid: string | null
   driverFirstName: string | null
-  /** 4 digits. The driver shows it at pickup so the right driver gets the right bag. */
+  /**
+   * 4 digits, made by the system when the order is placed. Delivery: the driver
+   * shows it at pickup. Collection: the customer shows it at the counter and the
+   * store types it before Collected unlocks (app check, v0.15.0).
+   */
   collectionCode: string
 
   payment: OrderPayment
@@ -193,6 +248,25 @@ export interface Order {
   timestamps: OrderTimestamps
   updatedAt: TimestampLike
 }
+
+/**
+ * When a collection order will be collected (v0.15.0).
+ * `asap`: as soon as it's ready; `readyBy` is the time promised at checkout.
+ * `scheduled`: the customer picked a 15-minute slot; `readyBy` is that slot.
+ */
+export interface OrderPickup {
+  mode: PickupMode
+  readyBy: TimestampLike
+  /** The prep time promised at checkout, in minutes (the hybrid prep time). */
+  promisedPrepMinutes: number
+}
+
+export const PICKUP_MODES = ['asap', 'scheduled'] as const
+export type PickupMode = (typeof PICKUP_MODES)[number]
+
+/** Does the typed collection code match the order's? Spaces and dashes are ignored. */
+export const collectionCodeMatches = (order: Pick<Order, 'collectionCode'>, typed: string): boolean =>
+  typed.replace(/[\s-]/g, '') === order.collectionCode
 
 /** "KK-4821" */
 export function generateOrderCode(random: () => number = Math.random): string {

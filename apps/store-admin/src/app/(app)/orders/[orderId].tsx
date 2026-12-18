@@ -94,7 +94,8 @@ export default function OrderDetail() {
             />
           </View>
           <AppText>
-            For {order.customerFirstName} · delivering to {order.deliveryAddress.suburbName}
+            For {order.customerFirstName} ·{' '}
+            {order.deliveryAddress ? `delivering to ${order.deliveryAddress.suburbName}` : 'collecting at your counter'}
           </AppText>
           {stage ? <AppText variant="small">{stage}</AppText> : null}
           {order.status === 'ready' ? <CollectionPanel order={order} /> : null}

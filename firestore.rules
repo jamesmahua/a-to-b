@@ -4,8 +4,9 @@ rules_version = '2';
 // Klick&Kolleka security rules
 //
 // Data model: packages/types/src/index.ts
-// Order status table: packages/types/src/order.ts (ORDER_TRANSITIONS).
-// The transition rules below MUST match that table. Tests: tests/rules/.
+// Order status tables: packages/types/src/order.ts (ORDER_TRANSITIONS for delivery,
+// COLLECTION_TRANSITIONS for collection orders, v0.15.0).
+// The transition rules below MUST match those tables. Tests: tests/rules/.
 //
 // Runs on the free Spark plan (no Cloud Functions). Two things marked DEMO
 // are relaxed until order creation and payment move to Cloud Functions:
@@ -72,7 +73,7 @@ service cloud.firestore {
     // as an approval note or review) is out of the owner's reach.
     function storeOwnerFields() {
       return ['name', 'nameLower', 'vertical', 'description', 'phone', 'address',
-              'deliverySuburbIds', 'hours', 'categories', 'vendorTerms'];
+              'deliverySuburbIds', 'hours', 'categories', 'vendorTerms', 'offers'];
     }
 
     function storeAllFields() {
@@ -104,7 +105,31 @@ service cloud.firestore {
         && d.vendorTerms is map
         && d.vendorTerms.keys().hasOnly(['version', 'acceptedAt', 'acceptedByUid'])
         && isNonEmptyString(d.vendorTerms.version, 20)
-        && d.vendorTerms.acceptedByUid == uid();
+        && d.vendorTerms.acceptedByUid == uid()
+        && isValidOffers(d.get('offers', { 'delivery': true, 'collection': false }));
+    }
+
+    // ── Delivery and collection (v0.15.0) ─────────────────────────────────────
+    // Limits = packages/types/src/store.ts: change both together.
+
+    // What a store offers: both flags, at least one on.
+    function isValidOffers(o) {
+      return o is map
+        && o.keys().hasOnly(['delivery', 'collection'])
+        && o.delivery is bool && o.collection is bool
+        && (o.delivery || o.collection);
+    }
+
+    // The hybrid prep time: the owner's "usually ready in" (5–120 min), the
+    // running average the store app keeps (one decimal, up to 10 orders) and Busy.
+    function isValidPrep(p) {
+      return p == null || (p is map
+        && p.keys().hasOnly(['usualMinutes', 'avgMinutes', 'avgCount', 'busyUntil'])
+        && inRange(p.usualMinutes, 5, 120)
+        && (p.avgMinutes == null || (p.avgMinutes is number && p.avgMinutes >= 1 && p.avgMinutes <= 240))
+        && inRange(p.avgCount, 0, 10)
+        && (p.busyUntil == null
+          || (p.busyUntil is timestamp && p.busyUntil <= request.time + duration.value(2, 'h'))));
     }
 
     function isCents(value) {
@@ -176,13 +201,18 @@ service cloud.firestore {
 
     function isValidPricing(d) {
       return d.keys().hasOnly(['version', 'markupBps', 'serviceFeeCents', 'deliveryFeeCents', 'commissionBps',
-                               'driverDeliveryShareBps', 'updatedAt', 'updatedBy', 'updatedByName'])
+                               'driverDeliveryShareBps', 'collectionMarkupBps', 'collectionServiceFeeCents',
+                               'collectionCommissionBps', 'updatedAt', 'updatedBy', 'updatedByName'])
         && d.version is int
         && inRange(d.markupBps, 0, 5000)
         && inRange(d.serviceFeeCents, 0, 10000)
         && inRange(d.deliveryFeeCents, 0, 20000)
         && inRange(d.commissionBps, 0, 5000)
         && inRange(d.driverDeliveryShareBps, 0, 10000)
+        // Collection orders (v0.15.0); missing on pricing saved before then.
+        && inRange(d.get('collectionMarkupBps', 1200), 0, 5000)
+        && inRange(d.get('collectionServiceFeeCents', 500), 0, 5000)
+        && inRange(d.get('collectionCommissionBps', 0), 0, 5000)
         && d.updatedAt == request.time
         && d.updatedBy == uid()
         && isNonEmptyString(d.updatedByName, 60);
@@ -193,8 +223,9 @@ service cloud.firestore {
       allow read: if isSuperAdmin();
       allow create: if isSuperAdmin()
         && request.resource.data.keys().hasOnly(['version', 'markupBps', 'serviceFeeCents', 'deliveryFeeCents',
-                                                 'commissionBps', 'driverDeliveryShareBps', 'changedBy',
-                                                 'changedByName', 'changedAt'])
+                                                 'commissionBps', 'driverDeliveryShareBps', 'collectionMarkupBps',
+                                                 'collectionServiceFeeCents', 'collectionCommissionBps',
+                                                 'changedBy', 'changedByName', 'changedAt'])
         && string(request.resource.data.version) == version
         && getAfter(/databases/$(database)/documents/config/pricing).data.version == request.resource.data.version
         && request.resource.data.changedBy == uid()
@@ -283,6 +314,14 @@ service cloud.firestore {
           || (resource.data.approval in ['approved', 'suspended']
             && changedOnly(['tradingStatus', 'updatedAt'])
             && request.resource.data.tradingStatus in ['open', 'paused', 'closed'])
+          // Delivery and collection settings (v0.15.0), at any time: what the
+          // store offers, its prep time (incl. the running average and Busy)
+          // and the last-pickup cut-off.
+          || (changedOnly(['offers', 'prep', 'pickupCutoffMinutes', 'updatedAt'])
+            && isValidOffers(request.resource.data.get('offers', { 'delivery': true, 'collection': false }))
+            && isValidPrep(request.resource.data.get('prep', null))
+            && inRange(request.resource.data.get('pickupCutoffMinutes', 30), 0, 120)
+            && request.resource.data.updatedAt == request.time)
           // Product categories (v0.14.0): add, rename, remove, once approved too.
           || (resource.data.approval in ['approved', 'suspended']
             && changedOnly(['categories', 'updatedAt'])
@@ -398,19 +437,59 @@ service cloud.firestore {
           && n().timestamps[key] == request.time;
       }
 
+      // Delivery (default; older orders have no field) or collection (v0.15.0).
+      function fulfilmentOf(d) {
+        return d.get('fulfilment', 'delivery');
+      }
+
       // DEMO: the device priced the order. Check the sums are consistent and
-      // the fees are today's fees.
-      function pricingAddsUp(p) {
+      // the fees are today's fees: the delivery fees, or for collection the
+      // collection service fee, no delivery fee, no tip and no driver pay.
+      function pricingAddsUp(p, fulfilment) {
         let cfg = get(/databases/$(database)/documents/config/pricing).data;
         return isCents(p.subtotalCents) && isCents(p.storeSubtotalCents)
           && p.subtotalCents >= p.storeSubtotalCents
           && p.markupCents == p.subtotalCents - p.storeSubtotalCents
           && p.pricingVersion == cfg.version
-          && p.serviceFeeCents == cfg.serviceFeeCents
-          && p.deliveryFeeCents == cfg.deliveryFeeCents
           && isCents(p.tipCents)
           && p.totalCents == p.subtotalCents + p.serviceFeeCents + p.deliveryFeeCents + p.tipCents
-          && p.storePayoutCents + p.driverPayoutCents + p.platformRevenueCents == p.totalCents;
+          && p.storePayoutCents + p.driverPayoutCents + p.platformRevenueCents == p.totalCents
+          && ((fulfilment == 'delivery'
+                && p.serviceFeeCents == cfg.serviceFeeCents
+                && p.deliveryFeeCents == cfg.deliveryFeeCents)
+            || (fulfilment == 'collection'
+                && p.serviceFeeCents == cfg.get('collectionServiceFeeCents', 500)
+                && p.deliveryFeeCents == 0
+                && p.tipCents == 0
+                && p.driverPayoutCents == 0));
+      }
+
+      // Delivery orders need an address and no pickup; collection orders (v0.15.0)
+      // need a store that offers collection, no address (POPIA) and a pickup time
+      // later today (within 16 hours). The app works out the slots and opening
+      // hours; the rules can't check those.
+      function fulfilmentAllowed() {
+        let f = fulfilmentOf(n());
+        let offers = storeDoc(n().storeId).get('offers', { 'delivery': true, 'collection': false });
+        return (f == 'delivery'
+            && offers.delivery == true
+            && n().deliveryAddress is map
+            && n().get('pickup', null) == null)
+          || (f == 'collection'
+            && offers.collection == true
+            && n().deliveryAddress == null
+            && n().deliveryInstructions == null
+            && isValidPickup(n().get('pickup', null)));
+      }
+
+      function isValidPickup(p) {
+        return p is map
+          && p.keys().hasOnly(['mode', 'readyBy', 'promisedPrepMinutes'])
+          && p.mode in ['asap', 'scheduled']
+          && p.readyBy is timestamp
+          && p.readyBy > request.time
+          && p.readyBy < request.time + duration.value(16, 'h')
+          && inRange(p.promisedPrepMinutes, 0, 240);
       }
 
       // Ending a paid order (customer cancel, store reject): a paid DEMO order
@@ -452,7 +531,8 @@ service cloud.firestore {
         && n().timestamps.createdAt == request.time
         && storeDoc(n().storeId).approval == 'approved'
         && storeDoc(n().storeId).tradingStatus == 'open'
-        && pricingAddsUp(n().pricing);
+        && fulfilmentAllowed()
+        && pricingAddsUp(n().pricing, fulfilmentOf(n()));
 
       // ── Customer ──
       allow update: if signedIn() && o().customerUid == uid() && (
@@ -482,10 +562,15 @@ service cloud.firestore {
         || (statusMove('preparing', 'ready')
           && changedOnly(['status', 'timestamps', 'updatedAt'])
           && stamped('readyAt'))
+        // Collection orders (v0.15.0): handed to the customer at the counter.
+        || (fulfilmentOf(o()) == 'collection'
+          && statusMove('ready', 'collected')
+          && changedOnly(['status', 'timestamps', 'updatedAt'])
+          && stamped('collectedAt'))
       );
 
       // ── Driver (only the one assigned) ──
-      allow update: if hasRole('driver') && o().driverUid == uid() && (
+      allow update: if hasRole('driver') && o().driverUid == uid() && fulfilmentOf(o()) == 'delivery' && (
         (statusMove('ready', 'out_for_delivery')
           && changedOnly(['status', 'timestamps', 'updatedAt'])
           && stamped('collectedAt'))

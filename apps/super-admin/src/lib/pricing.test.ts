@@ -27,6 +27,9 @@ describe('pricing form', () => {
         deliveryFeeCents: 1500,
         commissionBps: 0,
         driverDeliveryShareBps: 10000,
+        collectionMarkupBps: 1200,
+        collectionServiceFeeCents: 500,
+        collectionCommissionBps: 0,
       },
     })
     expect(readForm({ ...formFrom(DEFAULT_PRICING), deliveryFeeCents: 'abc' })).toEqual({ unreadable: ['deliveryFeeCents'] })

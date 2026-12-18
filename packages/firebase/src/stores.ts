@@ -4,9 +4,13 @@
  * rules allow exactly these changes for the store's own admin
  * (firestore.rules: stores, products, users).
  */
-import { onSnapshot, serverTimestamp, updateDoc, writeBatch, type Unsubscribe } from 'firebase/firestore'
+import { Timestamp, onSnapshot, serverTimestamp, updateDoc, writeBatch, type Unsubscribe } from 'firebase/firestore'
 import {
+  BUSY_FOR_MINUTES,
   DEFAULT_STORE_CATEGORIES,
+  storePrep,
+  type Store,
+  type StoreOffers,
   STORE_VENDOR_TERMS_VERSION,
   makeStoreId,
   type Address,
@@ -31,6 +35,8 @@ export interface StoreRegistrationInput {
   address: Address
   deliverySuburbIds: string[]
   hours: OpeningHours
+  /** Delivery, collection or both (v0.15.0). */
+  offers: StoreOffers
 }
 
 /**
@@ -99,6 +105,7 @@ function profileFields(input: StoreRegistrationInput) {
     },
     deliverySuburbIds: input.deliverySuburbIds,
     hours: input.hours,
+    offers: { delivery: input.offers.delivery, collection: input.offers.collection },
   }
 }
 
@@ -123,3 +130,41 @@ export const watchStoreProducts = (
 /** Open / Paused / Closed. Paused and Closed stop new orders; open orders carry on. */
 export const setTradingStatus = (storeId: string, tradingStatus: TradingStatus): Promise<void> =>
   updateDoc(storeRef(storeId), { tradingStatus, updatedAt: serverTimestamp() })
+
+// ── Delivery and collection settings (v0.15.0) ───────────────────────────────
+
+export interface CollectionSettingsInput {
+  offers: StoreOffers
+  /** "Usually ready in" (5–120 min). */
+  usualPrepMinutes: number
+  /** Last pickup this many minutes before closing. */
+  pickupCutoffMinutes: number
+}
+
+/**
+ * The store's Settings: what it offers, its usual prep time and the last-pickup
+ * cut-off. Keeps the running average and Busy as they are. The rules allow the
+ * owner these fields at any time (an everyday choice, like Open / Paused).
+ */
+export function saveCollectionSettings(
+  store: Pick<Store, 'id'> & Pick<Partial<Store>, 'prep'>,
+  input: CollectionSettingsInput,
+): Promise<void> {
+  if (!input.offers.delivery && !input.offers.collection) throw new Error('Choose delivery, collection or both.')
+  return updateDoc(storeRef(store.id), {
+    offers: { delivery: input.offers.delivery, collection: input.offers.collection },
+    prep: { ...storePrep(store), usualMinutes: input.usualPrepMinutes },
+    pickupCutoffMinutes: input.pickupCutoffMinutes,
+    updatedAt: serverTimestamp(),
+  } as never)
+}
+
+/** "Busy: +15 min" for the next hour, or off again. */
+export function setStoreBusy(store: Pick<Store, 'id'> & Pick<Partial<Store>, 'prep'>, busy: boolean): Promise<void> {
+  const busyUntil = busy ? Timestamp.fromMillis(Date.now() + BUSY_FOR_MINUTES * 60_000) : null
+  return updateDoc(storeRef(store.id), {
+    prep: { ...storePrep(store), busyUntil },
+    updatedAt: serverTimestamp(),
+  } as never)
+}
+

@@ -40,7 +40,11 @@ export function OrderCard({ order, showDate }: { order: Order; showDate?: boolea
           <AppText variant="small">
             {showDate ? `${formatOrderTime(order)} · ` : ''}
             {order.itemCount} {order.itemCount === 1 ? 'item' : 'items'} · {formatRand(order.pricing.totalCents)}
-            {showDate ? '' : ` · to ${order.deliveryAddress.line1}, ${order.deliveryAddress.suburbName}`}
+            {showDate
+              ? ''
+              : order.deliveryAddress
+                ? ` · to ${order.deliveryAddress.line1}, ${order.deliveryAddress.suburbName}`
+                : ` · collect from ${order.storeName}`}
           </AppText>
           <AppText variant="label">Track this order →</AppText>
         </Card>

@@ -61,6 +61,10 @@ export interface SeedStore {
   hours: OpeningHours
   categories: string[]
   products: SeedProduct[]
+  /** v0.15.0. Missing = delivery only. */
+  offers?: { delivery: boolean; collection: boolean }
+  /** v0.15.0: "usually ready in" and the running average. */
+  prep?: { usualMinutes: number; avgMinutes: number | null; avgCount: number }
 }
 
 const cats = (names: string[]): StoreCategory[] => names.map((name, i) => ({ id: slug(name), name, sort: i + 1 }))
@@ -77,6 +81,10 @@ export const SPAZA: SeedStore = {
   suburb: 'Benoni Central',
   deliversTo: ['Benoni Central', 'Northmead', 'Rynfield', 'Farrarmere', 'Actonville', 'Wattville'],
   hours: EVERY_DAY('06:00', '21:00', ['07:00', '18:00']),
+  // Collection demo (v0.15.0): offers both; its average (18.5 min over 10 orders)
+  // is slower than its setting (15), so customers are promised 20 min.
+  offers: { delivery: true, collection: true },
+  prep: { usualMinutes: 15, avgMinutes: 18.5, avgCount: 10 },
   categories: ['Bread & bakery', 'Dairy & eggs', 'Pantry', 'Snacks & sweets', 'Cold drinks', 'Household'],
   products: [
     { name: 'Albany Superior White Bread 700g', category: 'Bread & bakery', price: 21.99, tags: 'loaf' },
@@ -150,4 +158,6 @@ export const PENDING = {
   suburb: 'Actonville',
   deliversTo: ['Actonville', 'Benoni Central', 'Wattville'],
   hours: EVERY_DAY('09:00', '20:00', null),
+  // Collection only (v0.15.0), so approvals show a store with no drivers needed.
+  offers: { delivery: false, collection: true },
 }

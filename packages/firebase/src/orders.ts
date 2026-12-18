@@ -3,6 +3,7 @@
  * order docs directly, so the status rules live in one place.
  */
 import {
+  Timestamp,
   doc,
   getDoc,
   limit,
@@ -24,12 +25,18 @@ import {
   DRIVER_ASSIGNABLE_STATUSES,
   calculateOrderPricing,
   canTransition,
+  customerUnitPriceFor,
+  isCollectionOrder,
+  orderFulfilment,
+  storePrep,
+  updatedPrepAverage,
+  type Fulfilment,
+  type PickupMode,
   driverDispatchState,
   needsDemoRefund,
   type AdminCancelReason,
   generateCollectionCode,
   generateOrderCode,
-  getCustomerUnitPrice,
   type Address,
   type Driver,
   type Order,
@@ -43,7 +50,7 @@ import {
   type UserProfile,
 } from '@repo/types'
 import { getDb } from './app'
-import { driverRef, orderRef, ordersCol, pricingRef } from './refs'
+import { driverRef, orderRef, ordersCol, pricingRef, storeRef } from './refs'
 
 // ── Placing orders ────────────────────────────────────────────────────────────
 
@@ -56,7 +63,12 @@ export interface PlaceOrderInput {
   customer: Pick<UserProfile, 'uid' | 'firstName'>
   store: Pick<Store, 'id' | 'name' | 'vertical' | 'address'>
   lines: BasketLine[]
-  deliveryAddress: Address
+  /** Delivery (default) or collection (v0.15.0). */
+  fulfilment?: Fulfilment
+  /** Delivery orders: where to. Collection orders: `null` (K&K doesn't need it). */
+  deliveryAddress: Address | null
+  /** Collection orders: ASAP or the chosen slot, and the prep time promised. */
+  pickup?: { mode: PickupMode; readyBy: Date; promisedPrepMinutes: number } | null
   deliveryInstructions?: string | null
   customerNote?: string | null
   tipCents?: number
@@ -97,18 +109,24 @@ export async function placeOrder(input: PlaceOrderInput): Promise<string> {
     throw new Error('Every item in one order must come from the same store.')
   }
 
+  const fulfilment: Fulfilment = input.fulfilment ?? 'delivery'
+  const collecting = fulfilment === 'collection'
+  if (collecting && !input.pickup) throw new Error('Choose when you’ll collect.')
+  if (!collecting && !input.deliveryAddress) throw new Error('Add a delivery address.')
+
   const config = await getPricingConfig()
   if (input.expectedPricingVersion !== undefined && input.expectedPricingVersion !== config.version) {
     throw new PricingChangedError()
   }
-  const tipCents = input.tipCents ?? 0
+  const tipCents = collecting ? 0 : (input.tipCents ?? 0)
   const pricing = calculateOrderPricing(
     input.lines.map((l) => ({ basePriceCents: l.product.basePriceCents, quantity: l.quantity })),
     config,
     tipCents,
+    fulfilment,
   )
   const items: OrderItem[] = input.lines.map((l) => {
-    const unitPriceCents = getCustomerUnitPrice(l.product.basePriceCents, config)
+    const unitPriceCents = customerUnitPriceFor(l.product.basePriceCents, config, fulfilment)
     return {
       productId: l.product.id,
       name: l.product.name,
@@ -132,8 +150,17 @@ export async function placeOrder(input: PlaceOrderInput): Promise<string> {
     items,
     itemCount: items.reduce((n, i) => n + i.quantity, 0),
     pricing,
-    deliveryAddress: input.deliveryAddress,
-    deliveryInstructions: input.deliveryInstructions?.trim() || null,
+    fulfilment,
+    pickup:
+      collecting && input.pickup
+        ? {
+            mode: input.pickup.mode,
+            readyBy: Timestamp.fromDate(input.pickup.readyBy),
+            promisedPrepMinutes: input.pickup.promisedPrepMinutes,
+          }
+        : null,
+    deliveryAddress: collecting ? null : input.deliveryAddress,
+    deliveryInstructions: collecting ? null : input.deliveryInstructions?.trim() || null,
     customerNote: input.customerNote?.trim() || null,
     status: 'awaiting_payment' as const,
     driverUid: null,
@@ -172,7 +199,7 @@ export class OrderTransitionError extends Error {
  * first (so the app fails fast with a clear message); the rules check it again.
  */
 async function moveOrder(
-  order: Pick<Order, 'id' | 'status'>,
+  order: Pick<Order, 'id' | 'status' | 'fulfilment'>,
   to: OrderStatus,
   role: Role,
   extra: UpdateData<Order> = {},
@@ -182,12 +209,12 @@ async function moveOrder(
 
 /** The fields a status move writes: new status, its timestamp, `updatedAt`. Throws if the role may not make the move. */
 function statusUpdate(
-  order: Pick<Order, 'status'>,
+  order: Pick<Order, 'status' | 'fulfilment'>,
   to: OrderStatus,
   role: Role,
   extra: UpdateData<Order> = {},
 ): UpdateData<Order> {
-  if (!canTransition(role, order.status, to)) throw new OrderTransitionError(role, order.status, to)
+  if (!canTransition(role, order.status, to, orderFulfilment(order))) throw new OrderTransitionError(role, order.status, to)
   return {
     ...extra,
     status: to,
@@ -196,7 +223,7 @@ function statusUpdate(
   } as UpdateData<Order>
 }
 
-type O = Pick<Order, 'id' | 'status'>
+type O = Pick<Order, 'id' | 'status' | 'fulfilment'>
 /** Orders that may be ended after payment: the refund needs the payment and total. */
 type Paid = O & Pick<Order, 'payment' | 'pricing'>
 
@@ -229,7 +256,38 @@ export const cancelOrderAsCustomer = (order: Paid, reason: string | null = null)
 export const acceptOrder = (order: O) => moveOrder(order, 'preparing', 'store_admin')
 export const rejectOrder = (order: Paid, reason: RejectReason) =>
   moveOrder(order, 'rejected', 'store_admin', { rejectReason: reason, ...demoRefund(order) })
-export const markOrderReady = (order: O) => moveOrder(order, 'ready', 'store_admin')
+/**
+ * Marks the order ready. Then (v0.15.0) adds this order's accept → ready time to
+ * the store's running prep average, which pickup times use. That second write is
+ * best effort: if it fails, the order is still ready and only the average misses
+ * one order.
+ */
+export async function markOrderReady(
+  order: O & Pick<Order, 'storeId' | 'timestamps'>,
+  store?: Pick<Store, 'id'> & Pick<Partial<Store>, 'prep'>,
+): Promise<void> {
+  await moveOrder(order, 'ready', 'store_admin')
+  const acceptedAt = order.timestamps.acceptedAt?.toDate()
+  if (!store || store.id !== order.storeId || !acceptedAt) return
+  const minutes = (Date.now() - acceptedAt.getTime()) / 60_000
+  try {
+    await updateDoc(storeRef(store.id), {
+      prep: updatedPrepAverage(storePrep(store), minutes),
+      updatedAt: serverTimestamp(),
+    } as never)
+  } catch {
+    // The average is a nicety; the order is ready either way.
+  }
+}
+
+/**
+ * Collection orders: the customer has the order (v0.15.0). The screen checks
+ * the 4-digit code the store types before calling this.
+ */
+export const markOrderHandedOver = (order: O) => {
+  if (!isCollectionOrder(order)) throw new Error('Only collection orders are handed over at the counter.')
+  return moveOrder(order, 'collected', 'store_admin')
+}
 
 // Driver
 export const markOrderCollected = (order: O) => moveOrder(order, 'out_for_delivery', 'driver')
@@ -288,7 +346,7 @@ export async function cancelOrderAsAdmin(order: Pick<Order, 'id'>, reason: Admin
 }
 
 /** Why an assignment was refused. The super admin app turns these into plain language. */
-export type DispatchProblem = 'order_missing' | 'order_closed' | 'driver_missing' | 'driver_not_approved' | 'driver_busy' | 'driver_offline'
+export type DispatchProblem = 'order_missing' | 'order_closed' | 'order_collection' | 'driver_missing' | 'driver_not_approved' | 'driver_busy' | 'driver_offline'
 
 export class DispatchError extends Error {
   constructor(
@@ -314,6 +372,9 @@ export async function assignDriver(order: Pick<Order, 'id'>, driver: Pick<Driver
     const orderSnap = await tx.get(orderRef(order.id))
     if (!orderSnap.exists()) throw new DispatchError('order_missing', 'This order no longer exists.')
     const current = orderSnap.data()
+    if (isCollectionOrder(current)) {
+      throw new DispatchError('order_collection', 'This is a collection order: the customer collects it, so it doesn’t need a driver.')
+    }
     if (!DRIVER_ASSIGNABLE_STATUSES.includes(current.status)) {
       throw new DispatchError('order_closed', `Drivers can only be assigned while an order is ${DRIVER_ASSIGNABLE_STATUSES.join(', ')}.`)
     }

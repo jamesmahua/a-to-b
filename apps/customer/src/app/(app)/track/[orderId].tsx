@@ -106,14 +106,16 @@ export default function TrackOrder() {
         <Row label="Total paid" value={order.pricing.totalCents} strong />
       </Card>
 
-      <Card>
-        <AppText variant="heading">Delivering to</AppText>
-        <AppText>
-          {order.deliveryAddress.line1}
-          {order.deliveryAddress.line2 ? `, ${order.deliveryAddress.line2}` : ''}, {order.deliveryAddress.suburbName}
-        </AppText>
-        {order.deliveryInstructions ? <AppText variant="small">Note: {order.deliveryInstructions}</AppText> : null}
-      </Card>
+      {order.deliveryAddress ? (
+        <Card>
+          <AppText variant="heading">Delivering to</AppText>
+          <AppText>
+            {order.deliveryAddress.line1}
+            {order.deliveryAddress.line2 ? `, ${order.deliveryAddress.line2}` : ''}, {order.deliveryAddress.suburbName}
+          </AppText>
+          {order.deliveryInstructions ? <AppText variant="small">Note: {order.deliveryInstructions}</AppText> : null}
+        </Card>
+      ) : null}
 
       {/* Only while the store hasn't accepted. Same rule as firestore.rules (ORDER_TRANSITIONS). */}
       {canCancel ? <Button label="Cancel order" variant="ghost" onPress={() => setConfirming(true)} /> : null}
