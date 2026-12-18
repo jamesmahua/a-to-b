@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Order, OrderTimestamps, TimestampLike } from '@repo/types'
-import { customerCanCancel, customerStatusLabel, getTracking, refundLine } from './tracking'
+import { customerCanCancel, customerStatusLabel, getTracking, placedMessage, refundLine } from './tracking'
 
 /** A fake Firestore timestamp for tests. */
 const at = (iso: string): TimestampLike => {
@@ -141,5 +141,25 @@ describe('collection orders (v0.15.0)', () => {
     const t = getTracking(collect('collected', 'scheduled', { acceptedAt: at, readyAt: at, collectedAt: at }))
     expect(t.finished).toBe(true)
     expect(t.steps.every((s) => s.state === 'done')).toBe(true)
+  })
+})
+
+describe('order placed message (v0.15.0)', () => {
+  const at = { toDate: () => new Date('2026-12-18T12:20:00Z') } as never // 14:20
+  const collect = { storeName: 'Mama Thandi’s Spaza', fulfilment: 'collection' as const, pickup: { mode: 'asap' as const, readyBy: at, promisedPrepMinutes: 20 } }
+  const deliver = { storeName: 'Kasi Kota Corner', fulfilment: 'delivery' as const }
+
+  it('delivery: on its way', () => {
+    expect(placedMessage([deliver]).title).toBe('Sharp, it’s on its way! 🎉')
+  })
+  it('collection: ready at the store, not on its way', () => {
+    expect(placedMessage([collect])).toEqual({
+      title: 'Sharp, your order is in! 🎉',
+      detail: 'Mama Thandi’s Spaza will have it ready by about 14:20. We’ll show “Ready to collect” here when it is. Bring your collection code.',
+    })
+    expect(placedMessage([{ ...collect, pickup: { ...collect.pickup, mode: 'scheduled' } }]).detail).toMatch(/ready for 14:20/)
+  })
+  it('both in one basket', () => {
+    expect(placedMessage([collect, deliver]).detail).toMatch(/Some come to you and some you collect/)
   })
 })

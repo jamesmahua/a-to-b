@@ -6,6 +6,7 @@ import type { Order } from '@repo/types'
 import { AppText, Button, Card, Notice, Screen, Stack, theme } from '@repo/ui'
 import { OrderCard } from '../../../components/OrderCard'
 import { TopBar } from '../../../components/TopBar'
+import { placedMessage } from '../../../lib/tracking'
 
 /**
  * "Order placed": every order from one checkout (same basketId), with its
@@ -39,8 +40,8 @@ export default function OrdersPlaced() {
         {orders && orders.length > 0 ? (
           <>
             <Stack gap={1}>
-              <AppText variant="title">Sharp, it’s on its way! 🎉</AppText>
-              <AppText>We’ve sent your order to {orders.length === 1 ? 'the store' : `${orders.length} stores`}. This page updates by itself.</AppText>
+              <AppText variant="title">{placedMessage(orders).title}</AppText>
+              <AppText>{placedMessage(orders).detail}</AppText>
             </Stack>
             {orders.map((o) => (
               <OrderCard key={o.id} order={o} />

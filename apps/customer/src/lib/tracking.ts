@@ -177,3 +177,40 @@ export function getTracking(
     refund: ended ? refundLine(order.payment) : null,
   }
 }
+
+/**
+ * The "Order placed" headline (v0.15.0): delivery orders are "on their way";
+ * collection orders are waiting for the customer at the store; a basket with
+ * both says so.
+ */
+export function placedMessage(
+  orders: (Pick<Order, 'storeName'> & Pick<Partial<Order>, 'fulfilment' | 'pickup'>)[],
+): { title: string; detail: string } {
+  const collecting = orders.filter((o) => isCollectionOrder(o))
+  const live = 'This page updates by itself.'
+  if (collecting.length === 0) {
+    return {
+      title: 'Sharp, it’s on its way! 🎉',
+      detail: `We’ve sent your order to ${orders.length === 1 ? 'the store' : `${orders.length} stores`}. ${live}`,
+    }
+  }
+  if (collecting.length < orders.length) {
+    return {
+      title: 'Sharp, your orders are in! 🎉',
+      detail: `Some come to you and some you collect: each order below says which. ${live}`,
+    }
+  }
+  if (orders.length === 1) {
+    const o = orders[0]!
+    const at = o.pickup ? formatClock(o.pickup.readyBy) : null
+    const when = !at ? '' : o.pickup?.mode === 'scheduled' ? ` for ${at}` : ` by about ${at}`
+    return {
+      title: 'Sharp, your order is in! 🎉',
+      detail: `${o.storeName} will have it ready${when}. We’ll show “Ready to collect” here when it is. Bring your collection code.`,
+    }
+  }
+  return {
+    title: 'Sharp, your orders are in! 🎉',
+    detail: `We’ll show “Ready to collect” on each order when it’s ready. Bring your collection codes. ${live}`,
+  }
+}

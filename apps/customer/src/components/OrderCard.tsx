@@ -48,13 +48,20 @@ export function OrderCard({ order, showDate }: { order: Order; showDate?: boolea
               ? ''
               : order.deliveryAddress
                 ? ` · to ${order.deliveryAddress.line1}, ${order.deliveryAddress.suburbName}`
-                : ` · collect from ${order.storeName}`}
+                : ` · collect at ${order.storeAddress.line1}, ${order.storeAddress.suburbName}`}
           </AppText>
           {collecting && order.pickup && !ended && order.status !== 'collected' ? (
-            <AppText variant="label" tone={remind ? 'danger' : undefined}>
-              {remind ? `Time to head to ${order.storeName}: ` : 'Collect · '}
-              {pickupLabel(order.pickup)}
-            </AppText>
+            <>
+              <AppText variant="label" tone={remind ? 'danger' : undefined}>
+                {order.status === 'ready'
+                  ? 'Ready to collect now'
+                  : `${remind ? `Time to head to ${order.storeName}: ` : 'Collect · '}${pickupLabel(order.pickup)}`}
+              </AppText>
+              {/* Not the KK- order number: the 4 digits the store asks for at the counter. */}
+              <AppText variant="small">
+                Collection code at the counter: <AppText variant="code">{order.collectionCode}</AppText>
+              </AppText>
+            </>
           ) : null}
           <AppText variant="label">Track this order →</AppText>
         </Card>
