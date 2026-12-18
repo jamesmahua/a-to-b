@@ -1113,8 +1113,8 @@ describe('collection orders', () => {
     pricing: collectPricing,
     ...extra,
   })
-  const create = (db: Firestore, extra: Record<string, unknown> = {}) =>
-    setDoc(doc(db, 'orders/order1'), {
+  const create = (db: Firestore, extra: Record<string, unknown> = {}, id = 'order1') =>
+    setDoc(doc(db, `orders/${id}`), {
       ...collectionOrder(extra),
       timestamps: { ...emptyStamps, createdAt: serverTimestamp() },
       updatedAt: serverTimestamp(),
@@ -1125,7 +1125,8 @@ describe('collection orders', () => {
   it('a customer orders for collection from a store that offers it', async () => {
     await offers(true, true)
     await assertSucceeds(create(as('customer')))
-    await assertSucceeds(create(as('customer'), { pickup: pickup({ mode: 'asap', readyBy: inMinutes(15) }) }))
+    // A second order needs its own id: writing over order1 would be an update, which customers can't do.
+    await assertSucceeds(create(as('customer'), { pickup: pickup({ mode: 'asap', readyBy: inMinutes(15) }) }, 'order2'))
   })
 
   it('not from a store that only delivers (older stores without the field count as delivery only)', async () => {
@@ -1256,7 +1257,7 @@ describe('store delivery and collection settings', () => {
 
   it('nothing else alongside, and only the owner', async () => {
     await assertFails(settings('storeAdmin', { prep: prep(), approval: 'approved', name: 'New name' }))
-    await assertFails(settings('storeAdmin', { prep: prep(), tradingStatus: 'open' }))
+    await assertFails(settings('storeAdmin', { prep: prep(), tradingStatus: 'paused' })) // the store is open: a real change
     await assertFails(settings('otherStoreAdmin', { prep: prep() }))
     await assertFails(settings('customer', { prep: prep() }))
   })
