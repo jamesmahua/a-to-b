@@ -99,6 +99,7 @@ export function ProductsManager({ store, editor, viewer }: ProductsManagerProps)
           </AppText>
           <ChipTabs
             accessibilityLabel="Product categories"
+          wrap
             options={[
               { value: 'all', label: 'All' },
               ...groups.map((g) => ({ value: g.id, label: g.soldOut > 0 ? `${g.name} (${g.soldOut} out)` : g.name })),

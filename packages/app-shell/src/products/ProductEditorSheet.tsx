@@ -169,6 +169,7 @@ export function ProductEditorSheet({ target, store, products, pricing, editor, s
         <AppText variant="label">Category</AppText>
         <ChipTabs
           accessibilityLabel="Category"
+          wrap
           options={[...ordered.map((c) => ({ value: c.id, label: c.name })), { value: NEW_CATEGORY, label: '+ New category' }]}
           value={form.categoryId}
           onChange={(v) => set({ categoryId: v })}
