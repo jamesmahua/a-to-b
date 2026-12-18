@@ -145,6 +145,7 @@ export default function OrdersBoard() {
             key={order.id}
             order={order}
             now={now}
+            store={store}
             onDecline={(o) => {
               setDeclineError(null)
               setDeclining(o)

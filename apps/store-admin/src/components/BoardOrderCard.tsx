@@ -1,8 +1,8 @@
 import { Pressable, StyleSheet, View } from 'react-native'
 import { Link } from 'expo-router'
-import { formatRand, type Order } from '@repo/types'
+import { formatRand, type Order, type Store } from '@repo/types'
 import { AppText, Card, Tag, theme } from '@repo/ui'
-import { formatWaiting, isUrgent, itemSummary, minutesSince, stageStartedAt } from '../lib/board'
+import { formatWaiting, isUrgent, itemSummary, minutesSince, pickupBadge, stageStartedAt } from '../lib/board'
 import { CollectionPanel, OrderActions } from './OrderActions'
 
 export interface BoardOrderCardProps {
@@ -10,11 +10,14 @@ export interface BoardOrderCardProps {
   now: Date
   /** Opens the decline sheet for this order. */
   onDecline: (order: Order) => void
+  /** The store, so Ready can update its prep-time average (v0.15.0). */
+  store?: Pick<Store, 'id'> & Pick<Partial<Store>, 'prep'>
 }
 
 /** One order on the board: a summary, the right buttons, and a link to the full order. */
-export function BoardOrderCard({ order, now, onDecline }: BoardOrderCardProps) {
+export function BoardOrderCard({ order, now, onDecline, store }: BoardOrderCardProps) {
   const urgent = isUrgent(order, now)
+  const pickup = pickupBadge(order, now)
   const waiting = formatWaiting(minutesSince(stageStartedAt(order), now))
   const { lines, more } = itemSummary(order.items)
 
@@ -30,6 +33,21 @@ export function BoardOrderCard({ order, now, onDecline }: BoardOrderCardProps) {
           variant={urgent ? 'solid' : 'outline'}
         />
       </View>
+
+      {pickup ? (
+        <View style={styles.pickupRow}>
+          <Tag
+            label={pickup.label}
+            color={pickup.late ? theme.color.danger : theme.color.textStrong}
+            variant="solid"
+          />
+          {pickup.late ? (
+            <AppText variant="small" tone="danger">
+              Customer may be waiting
+            </AppText>
+          ) : null}
+        </View>
+      ) : null}
 
       <AppText variant="small">
         For {order.customerFirstName} · {order.itemCount} {order.itemCount === 1 ? 'item' : 'items'} ·{' '}
@@ -52,7 +70,7 @@ export function BoardOrderCard({ order, now, onDecline }: BoardOrderCardProps) {
 
       {order.status === 'ready' ? <CollectionPanel order={order} /> : null}
 
-      <OrderActions order={order} onDecline={onDecline} />
+      <OrderActions order={order} store={store} onDecline={onDecline} />
 
       {/* Link + asChild: a real link in the browser (right-click → open in new tab works). */}
       <Link href={`/orders/${order.id}`} asChild>
@@ -67,6 +85,7 @@ export function BoardOrderCard({ order, now, onDecline }: BoardOrderCardProps) {
 const styles = StyleSheet.create({
   urgent: { borderColor: theme.color.danger, borderWidth: 2 },
   topRow: { flexDirection: 'row', alignItems: 'center', gap: theme.space[2] },
+  pickupRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: theme.space[2] },
   note: {
     gap: 2,
     padding: theme.space[3],

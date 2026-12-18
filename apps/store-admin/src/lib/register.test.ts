@@ -4,6 +4,7 @@ import {
   copyMondayToAll,
   defaultHours,
   emptyForm,
+  suburbsWording,
   formFromStore,
   hoursSummary,
   needsTermsAcceptance,
@@ -211,5 +212,14 @@ describe('showApprovedWelcome', () => {
     expect(showApprovedWelcome({ approval: 'approved', tradingStatus: 'closed', review: review(15) }, now)).toBe(false)
     expect(showApprovedWelcome({ approval: 'approved', tradingStatus: 'closed', review: null }, now)).toBe(false)
     expect(showApprovedWelcome({ approval: 'pending', tradingStatus: 'closed', review: review(1) }, now)).toBe(false)
+  })
+})
+
+describe('what the store offers (v0.15.0)', () => {
+  it('new forms start as delivery only; the suburbs wording follows the choice', () => {
+    expect(emptyForm().offers).toEqual({ delivery: true, collection: false })
+    expect(suburbsWording({ delivery: true, collection: false }).heading).toBe('Where you deliver')
+    expect(suburbsWording({ delivery: true, collection: true }).hint).toMatch(/to collect/)
+    expect(suburbsWording({ delivery: false, collection: true }).label).toBe('Suburbs your customers come from')
   })
 })

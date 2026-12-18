@@ -2,13 +2,13 @@ import { useEffect, useState } from 'react'
 import { ActivityIndicator, StyleSheet, View } from 'react-native'
 import { useLocalSearchParams } from 'expo-router'
 import { rejectOrder, watchOrder } from '@repo/firebase'
-import { TERMINAL_STATUSES, formatRand, type Order, type RejectReason } from '@repo/types'
+import { TERMINAL_STATUSES, formatRand, isCollectionOrder, pickupLabel, type Order, type RejectReason } from '@repo/types'
 import { AppText, Card, Notice, Screen, Tag, theme } from '@repo/ui'
 import { DeclineSheet } from '../../../components/DeclineSheet'
 import { CollectionPanel, OrderActions } from '../../../components/OrderActions'
 import { ScreenHeader } from '../../../components/ScreenHeader'
 import { boardActionError, minutesSince, stageStartedAt } from '../../../lib/board'
-import { useNow } from '../../../lib/hooks'
+import { useMyStore, useNow } from '../../../lib/hooks'
 import { STORE_STATUS_LABELS, formatClock, payoutRows, stageText, storeLines, storeTimeline } from '../../../lib/order-detail'
 
 /**
@@ -20,6 +20,7 @@ import { STORE_STATUS_LABELS, formatClock, payoutRows, stageText, storeLines, st
 export default function OrderDetail() {
   const { orderId } = useLocalSearchParams<{ orderId: string }>()
   const now = useNow()
+  const myStore = useMyStore()
   // undefined = loading · null = not found (or not this store's) · Order = loaded
   const [order, setOrder] = useState<Order | null | undefined>(undefined)
   const [error, setError] = useState<string | null>(null)
@@ -97,9 +98,16 @@ export default function OrderDetail() {
             For {order.customerFirstName} ·{' '}
             {order.deliveryAddress ? `delivering to ${order.deliveryAddress.suburbName}` : 'collecting at your counter'}
           </AppText>
+          {isCollectionOrder(order) && order.pickup ? (
+            <Tag label={`Collect · ${pickupLabel(order.pickup)}`} color={theme.color.textStrong} variant="solid" />
+          ) : null}
           {stage ? <AppText variant="small">{stage}</AppText> : null}
           {order.status === 'ready' ? <CollectionPanel order={order} /> : null}
-          <OrderActions order={order} onDecline={() => setDeclining(true)} />
+          <OrderActions
+            order={order}
+            store={myStore.status === 'ready' ? myStore.store : undefined}
+            onDecline={() => setDeclining(true)}
+          />
         </Card>
 
         {/* Customer note: shown before the items so it isn't missed while packing */}

@@ -112,3 +112,19 @@ describe('stage text', () => {
     expect(stageText('delivered', 3)).toBeNull()
   })
 })
+
+describe('collection timeline (v0.15.0)', () => {
+  it('ends with the customer collecting, no driver steps', () => {
+    const d = new Date('2026-12-18T09:00:00Z')
+    const ts = { toDate: () => d } as never
+    const steps = storeTimeline({
+      status: 'collected',
+      fulfilment: 'collection',
+      rejectReason: null,
+      cancellation: null,
+      timestamps: { createdAt: ts, paidAt: ts, acceptedAt: ts, readyAt: ts, collectedAt: ts, deliveredAt: null, rejectedAt: null, cancelledAt: null },
+    })
+    expect(steps.map((s) => s.label)).toEqual(['Paid', 'Accepted', 'Ready to collect', 'Collected by the customer'])
+    expect(steps.every((s) => s.done)).toBe(true)
+  })
+})

@@ -5,6 +5,7 @@
 import {
   ORDER_STATUS_LABELS,
   REJECT_REASON_LABELS,
+  isCollectionOrder,
   type Cents,
   type Order,
   type OrderStatus,
@@ -67,6 +68,13 @@ export interface TimelineStep {
   done: boolean
 }
 
+const COLLECTION_FLOW: { label: string; key: keyof OrderTimestamps }[] = [
+  { label: 'Paid', key: 'paidAt' },
+  { label: 'Accepted', key: 'acceptedAt' },
+  { label: 'Ready to collect', key: 'readyAt' },
+  { label: 'Collected by the customer', key: 'collectedAt' },
+]
+
 const FLOW: { label: string; key: keyof OrderTimestamps }[] = [
   { label: 'Paid', key: 'paidAt' },
   { label: 'Accepted', key: 'acceptedAt' },
@@ -80,9 +88,11 @@ const FLOW: { label: string; key: keyof OrderTimestamps }[] = [
  * ones not done yet). For a declined or cancelled order, only the steps that
  * happened, then how it ended.
  */
-export function storeTimeline(order: Pick<Order, 'status' | 'timestamps' | 'rejectReason' | 'cancellation'>): TimelineStep[] {
+export function storeTimeline(
+  order: Pick<Order, 'status' | 'timestamps' | 'rejectReason' | 'cancellation'> & Pick<Partial<Order>, 'fulfilment'>,
+): TimelineStep[] {
   const t = order.timestamps
-  const steps = FLOW.map((s) => ({ label: s.label, at: t[s.key]?.toDate() ?? null, done: t[s.key] !== null }))
+  const steps = (isCollectionOrder(order) ? COLLECTION_FLOW : FLOW).map((s) => ({ label: s.label, at: t[s.key]?.toDate() ?? null, done: t[s.key] !== null }))
 
   if (order.status === 'rejected') {
     const reason = order.rejectReason ? ` (${REJECT_REASON_LABELS[order.rejectReason].toLowerCase()})` : ''

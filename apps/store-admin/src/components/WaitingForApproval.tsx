@@ -1,6 +1,6 @@
 import { StyleSheet, View } from 'react-native'
 import { useRouter } from 'expo-router'
-import { VERTICAL_LABELS, type Store } from '@repo/types'
+import { STORE_OFFER_LABELS, VERTICAL_LABELS, offerChoiceOf, storeOffers, type Store } from '@repo/types'
 import { AppText, Button, Card, theme } from '@repo/ui'
 import { formatClock } from '../lib/order-detail'
 import { formatPhone, hoursSummary, suburbLabel } from '../lib/register'
@@ -19,7 +19,8 @@ export function WaitingForApproval({ store }: { store: Store }) {
     ['Type', VERTICAL_LABELS[store.vertical]],
     ['Phone', formatPhone(store.phone)],
     ['Address', [store.address.line1, store.address.line2, store.address.suburbName].filter(Boolean).join(', ')],
-    ['Delivers to', store.deliverySuburbIds.map(suburbLabel).join(', ')],
+    ['Offers', STORE_OFFER_LABELS[offerChoiceOf(storeOffers(store))]],
+    [storeOffers(store).delivery ? 'Delivers to' : 'Customers from', store.deliverySuburbIds.map(suburbLabel).join(', ')],
     ['Hours', hoursSummary(store.hours)],
   ]
   if (store.description) rows.push(['Description', store.description])

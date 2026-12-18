@@ -2,7 +2,18 @@
  * The live orders board's logic, kept free of React and Firebase so it can be
  * unit-tested (board.test.ts). Screens import from here; they don't do maths.
  */
-import { ORDER_STATUS_LABELS, formatWaiting, minutesSince, type Order, type OrderItem, type OrderStatus, type TimestampLike } from '@repo/types'
+import {
+  ORDER_STATUS_LABELS,
+  formatWaiting,
+  isCollectionOrder,
+  minutesSince,
+  pickupLabel,
+  pickupTime,
+  type Order,
+  type OrderItem,
+  type OrderStatus,
+  type TimestampLike,
+} from '@repo/types'
 
 export type BoardTab = 'new' | 'preparing' | 'ready'
 
@@ -47,8 +58,19 @@ export function isUrgent(order: Pick<Order, 'status' | 'timestamps'>, now: Date)
 }
 
 /**
- * Splits the live list into the three tabs, oldest first in each,
- * so the order that has waited longest is always at the top.
+ * When the order is due, for sorting Preparing and Ready: a collection order
+ * by its pickup time (v0.15.0); a delivery order by when its stage started, so
+ * it stays on top (a driver is on the way and it's already waiting).
+ */
+export function dueMs(order: Pick<Order, 'status' | 'timestamps' | 'pickup' | 'fulfilment'>): number {
+  if (isCollectionOrder(order)) return pickupTime(order) ?? Number.MAX_SAFE_INTEGER
+  return stageStartedAt(order)?.toDate().getTime() ?? Number.MAX_SAFE_INTEGER
+}
+
+/**
+ * Splits the live list into the three tabs.
+ * - New: oldest first, delivery and collection alike, so every order is answered quickly.
+ * - Preparing and Ready: by when they're due (collection orders by pickup time).
  */
 export function groupByTab(orders: Order[]): Record<BoardTab, Order[]> {
   const groups: Record<BoardTab, Order[]> = { new: [], preparing: [], ready: [] }
@@ -57,8 +79,30 @@ export function groupByTab(orders: Order[]): Record<BoardTab, Order[]> {
     if (tab) groups[tab.value].push(order)
   }
   const startMs = (o: Order) => stageStartedAt(o)?.toDate().getTime() ?? Number.MAX_SAFE_INTEGER
-  for (const list of Object.values(groups)) list.sort((a, b) => startMs(a) - startMs(b))
+  groups.new.sort((a, b) => startMs(a) - startMs(b))
+  groups.preparing.sort((a, b) => dueMs(a) - dueMs(b))
+  groups.ready.sort((a, b) => dueMs(a) - dueMs(b))
   return groups
+}
+
+/**
+ * The pickup line on a collection order's card: "Collect · For 13:30", and
+ * whether it's running late (the time has passed and it isn't ready yet).
+ */
+export function pickupBadge(
+  order: Pick<Order, 'status' | 'pickup' | 'fulfilment'>,
+  now: Date,
+): { label: string; late: boolean } | null {
+  if (!isCollectionOrder(order) || !order.pickup) return null
+  const due = pickupTime(order)
+  const late = due !== null && due < now.getTime() && (order.status === 'pending' || order.status === 'preparing')
+  return { label: `Collect · ${pickupLabel(order.pickup)}`, late }
+}
+
+/** What the store sees when the code typed at the counter is wrong. */
+export function handoverHint(tries: number): string {
+  if (tries < 2) return 'That code doesn’t match. Check it with the customer.'
+  return 'Still not matching. Ask the customer to open the order in the Klick&Kolleka app: the code shows at the top. If it’s the wrong customer, don’t hand it over.'
 }
 
 /** "New order (2)" — or just "New order" when the tab is empty. */

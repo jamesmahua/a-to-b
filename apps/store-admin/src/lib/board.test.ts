@@ -5,7 +5,9 @@ import {
   boardActionError,
   formatWaiting,
   groupByTab,
+  handoverHint,
   isUrgent,
+  pickupBadge,
   itemSummary,
   minutesSince,
   stageStartedAt,
@@ -105,5 +107,44 @@ describe('error messages', () => {
     expect(boardActionError({ name: 'OrderTransitionError' })).toMatch(/changed before your tap/)
     expect(boardActionError({ code: 'unavailable' })).toMatch(/No connection/)
     expect(boardActionError(new Error('boom'))).toMatch(/try again/)
+  })
+})
+
+describe('collection orders on the board (v0.15.0)', () => {
+  const at = (minutesFromNow: number) => ago(-minutesFromNow)
+  const collect = (id: string, status: Order['status'], inMin: number, mode: 'asap' | 'scheduled' = 'scheduled') =>
+    ({
+      ...order(id, status, { paidAt: ago(20), acceptedAt: ago(10), readyAt: status === 'ready' ? ago(1) : null }),
+      fulfilment: 'collection',
+      pickup: { mode, readyBy: at(inMin), promisedPrepMinutes: 15 },
+    }) as Order
+
+  it('New stays oldest first for every order, so all are answered quickly', () => {
+    const groups = groupByTab([
+      { ...collect('later', 'pending', 60), timestamps: { ...order('x', 'pending').timestamps, paidAt: ago(1) } } as Order,
+      order('delivery', 'pending', { paidAt: ago(5) }),
+    ])
+    expect(groups.new.map((o) => o.id)).toEqual(['delivery', 'later'])
+  })
+
+  it('Preparing and Ready: delivery first, then collection by pickup time', () => {
+    const groups = groupByTab([
+      collect('at-14-00', 'preparing', 120),
+      collect('asap', 'preparing', 10, 'asap'),
+      order('delivery', 'preparing', { acceptedAt: ago(3) }),
+    ])
+    expect(groups.preparing.map((o) => o.id)).toEqual(['delivery', 'asap', 'at-14-00'])
+  })
+
+  it('shows the pickup time and flags a late order', () => {
+    expect(pickupBadge(collect('a', 'preparing', 30), NOW)).toEqual({ label: 'Collect · For 10:30', late: false })
+    expect(pickupBadge(collect('a', 'preparing', -5, 'asap'), NOW)).toEqual({ label: 'Collect · ASAP · by 09:55', late: true })
+    expect(pickupBadge(collect('a', 'ready', -5), NOW)?.late).toBe(false) // ready: waiting for the customer, not late
+    expect(pickupBadge(order('d', 'preparing'), NOW)).toBeNull()
+  })
+
+  it('helps when the code doesn’t match', () => {
+    expect(handoverHint(0)).toMatch(/doesn’t match/)
+    expect(handoverHint(2)).toMatch(/Klick&Kolleka app/)
   })
 })

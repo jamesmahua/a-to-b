@@ -6,6 +6,11 @@ import { registerStore, suburbsCol, updateStoreRegistration, useAuth } from '@re
 import {
   MAX_DELIVERY_SUBURBS,
   STORE_DESCRIPTION_MAX,
+  STORE_OFFER_CHOICES,
+  STORE_OFFER_HINTS,
+  STORE_OFFER_LABELS,
+  offerChoiceOf,
+  offersFromChoice,
   STORE_VENDOR_TERMS_VERSION,
   WEEKDAYS,
   canEditRegistration,
@@ -23,6 +28,7 @@ import {
   emptyForm,
   formFromStore,
   needsTermsAcceptance,
+  suburbsWording,
   toRegistrationInput,
   toggleDeliverySuburb,
   validateRegistration,
@@ -221,13 +227,25 @@ export default function Setup() {
           </AppText>
         </Card>
 
-        {/* Delivery area */}
+        {/* What the store offers (v0.15.0) */}
         <Card>
-          <AppText variant="heading">Where you deliver</AppText>
+          <AppText variant="heading">What do you offer?</AppText>
+          <ChoiceChips
+            label="How customers get their order"
+            options={STORE_OFFER_CHOICES.map((c) => ({ value: c, label: STORE_OFFER_LABELS[c] }))}
+            selected={[offerChoiceOf(form.offers)]}
+            onToggle={(c) => set('offers', offersFromChoice(c))}
+            hint={`${STORE_OFFER_HINTS[offerChoiceOf(form.offers)]} You can change this later in Settings.`}
+          />
+        </Card>
+
+        {/* Delivery area (or, for collection-only stores, where customers come from) */}
+        <Card>
+          <AppText variant="heading">{suburbsWording(form.offers).heading}</AppText>
           {suburbs && suburbs.length > 0 ? (
             <ChoiceChips
               multi
-              label={`Suburbs you deliver to (${form.deliverySuburbIds.length} of up to ${MAX_DELIVERY_SUBURBS})`}
+              label={`${suburbsWording(form.offers).label} (${form.deliverySuburbIds.length} of up to ${MAX_DELIVERY_SUBURBS})`}
               options={suburbOptions}
               selected={form.deliverySuburbIds}
               onToggle={(id) => {
@@ -236,7 +254,7 @@ export default function Setup() {
               hint={
                 form.deliverySuburbIds.length >= MAX_DELIVERY_SUBURBS
                   ? `That’s the most for now. Untick one to choose another.`
-                  : 'Customers in these suburbs will see your store. Your own suburb is usually one.'
+                  : suburbsWording(form.offers).hint
               }
               error={err('deliverySuburbIds')}
             />

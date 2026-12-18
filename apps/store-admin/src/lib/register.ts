@@ -197,7 +197,11 @@ export function validateRegistration(form: RegisterForm, suburbs: Pick<Suburb, '
   if (!form.suburbId || !known.has(form.suburbId)) e.suburbId = 'Please choose your suburb.'
 
   const delivery = form.deliverySuburbIds.filter((id) => known.has(id))
-  if (delivery.length === 0) e.deliverySuburbIds = 'Please choose at least one suburb you deliver to.'
+  if (delivery.length === 0) {
+    e.deliverySuburbIds = form.offers.delivery
+      ? 'Please choose at least one suburb you deliver to.'
+      : 'Please choose at least one suburb your customers come from.'
+  }
   else if (form.deliverySuburbIds.length > MAX_DELIVERY_SUBURBS)
     e.deliverySuburbIds = `You can choose up to ${MAX_DELIVERY_SUBURBS} suburbs for now.`
 
@@ -282,4 +286,26 @@ export function showApprovedWelcome(store: Pick<Store, 'approval' | 'tradingStat
   const at = store.review?.decidedAt?.toDate?.()
   if (!at) return false
   return now.getTime() - at.getTime() < JUST_APPROVED_DAYS * 24 * 60 * 60 * 1000
+}
+
+/**
+ * Wording for the suburbs card (v0.15.0): a store that delivers picks where it
+ * delivers; a collection-only store picks where its customers come from (the
+ * same list decides which customers see it).
+ */
+export function suburbsWording(offers: StoreOffers): { heading: string; label: string; hint: string } {
+  if (offers.delivery) {
+    return {
+      heading: 'Where you deliver',
+      label: 'Suburbs you deliver to',
+      hint: offers.collection
+        ? 'Customers in these suburbs see your store, for delivery or to collect. Your own suburb is usually one.'
+        : 'Customers in these suburbs will see your store. Your own suburb is usually one.',
+    }
+  }
+  return {
+    heading: 'Where your customers come from',
+    label: 'Suburbs your customers come from',
+    hint: 'Customers in these suburbs see your store and can order to collect. Your own suburb is usually one.',
+  }
 }

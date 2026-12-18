@@ -1,23 +1,32 @@
 import { Platform, Pressable, StyleSheet, Switch, View } from 'react-native'
 import { AppText, Button, Card, Screen, theme } from '@repo/ui'
+import { CollectionSettingsCard } from '../../components/CollectionSettingsCard'
 import { ScreenHeader } from '../../components/ScreenHeader'
+import { useMyStore, useNow } from '../../lib/hooks'
 import { REPEAT_LABELS, REPEAT_OPTIONS } from '../../lib/alerts'
 import { updateAlertSettings, useAlertSettings } from '../../lib/alertSettings'
 import { playChime, vibrate } from '../../lib/chime'
 
 /**
- * Settings: order alerts for now (sound, repeat, vibrate, test). Saved on this
- * device only. Store profile and notification preferences come here later
- * (spec §10.3 "Later", §10.4 planned additions). URL: /settings
+ * Settings: delivery and collection (v0.15.0, saved on the store), then order
+ * alerts (sound, repeat, vibrate, test; saved on this device only). Store
+ * profile and notification preferences come here later (spec §10.3 "Later",
+ * §10.4 planned additions). URL: /settings
  */
 export default function Settings() {
   const settings = useAlertSettings()
+  const myStore = useMyStore()
+  const now = useNow()
   const isPhone = Platform.OS !== 'web'
 
   return (
     <View style={{ flex: 1 }}>
       <ScreenHeader title="Settings" />
       <Screen maxWidth={640}>
+        {myStore.status === 'ready' && myStore.store.approval !== 'rejected' ? (
+          <CollectionSettingsCard store={myStore.store} now={now} />
+        ) : null}
+
         <Card>
           <AppText variant="heading">Order alerts</AppText>
 
