@@ -283,6 +283,12 @@ service cloud.firestore {
           || (resource.data.approval in ['approved', 'suspended']
             && changedOnly(['tradingStatus', 'updatedAt'])
             && request.resource.data.tradingStatus in ['open', 'paused', 'closed'])
+          // Product categories (v0.14.0): add, rename, remove, once approved too.
+          || (resource.data.approval in ['approved', 'suspended']
+            && changedOnly(['categories', 'updatedAt'])
+            && request.resource.data.categories is list
+            && request.resource.data.categories.size() <= 20
+            && request.resource.data.updatedAt == request.time)
         );
 
       allow create, update, delete: if isSuperAdmin();
@@ -291,16 +297,49 @@ service cloud.firestore {
       match /products/{productId} {
         allow read: if resource.data.active == true || managesStore(storeId) || isSuperAdmin();
 
-        allow create, update: if (managesStore(storeId) || isSuperAdmin())
-          && request.resource.data.storeId == storeId
-          && isNonEmptyString(request.resource.data.name, 120)
-          && isCents(request.resource.data.basePriceCents)
-          && request.resource.data.basePriceCents > 0
-          && request.resource.data.inStock is bool
-          && request.resource.data.active is bool;
+        // Products editor (v0.14.0): the store's admin or super admin; every field
+        // checked (limits = packages/types/src/product.ts), the type matches the
+        // store, server timestamps, and `changedBy` says who (and which role).
+        function p() { return request.resource.data; }
+        function editorRole() {
+          return isSuperAdmin() ? 'super_admin' : 'store_admin';
+        }
+        function isValidProduct() {
+          return p().keys().hasOnly(['storeId', 'vertical', 'categoryId', 'name', 'nameLower', 'keywords',
+                                     'description', 'basePriceCents', 'inStock', 'active', 'imageUrl', 'sort',
+                                     'tags', 'changedBy', 'createdAt', 'updatedAt'])
+            && p().storeId == storeId
+            && p().vertical == get(/databases/$(database)/documents/stores/$(storeId)).data.vertical
+            && isNonEmptyString(p().categoryId, 60)
+            && isNonEmptyString(p().name, 80)
+            && p().nameLower == p().name.lower()
+            && p().keywords is list && p().keywords.size() <= 40
+            && p().description is string && p().description.size() <= 200
+            && (p().get('tags', null) == null || (p().tags is string && p().tags.size() <= 120))
+            && isCents(p().basePriceCents) && p().basePriceCents > 0 && p().basePriceCents <= 1000000
+            && p().inStock is bool
+            && p().active is bool
+            && p().sort is int
+            && p().changedBy.keys().hasOnly(['uid', 'name', 'role'])
+            && p().changedBy.uid == uid()
+            && isNonEmptyString(p().changedBy.name, 60)
+            && p().changedBy.role == editorRole()
+            && p().updatedAt == request.time;
+        }
 
-        // Prefer `active: false` (soft delete) so old orders still make sense.
-        allow delete: if managesStore(storeId) || isSuperAdmin();
+        allow create: if (managesStore(storeId) || isSuperAdmin())
+          && isValidProduct()
+          && p().imageUrl == null
+          && p().createdAt == request.time;
+
+        allow update: if (managesStore(storeId) || isSuperAdmin())
+          && isValidProduct()
+          && p().imageUrl == resource.data.imageUrl
+          && p().createdAt == resource.data.createdAt;
+
+        // Never deleted from the apps: hide with `active: false` so old orders
+        // still make sense (v0.14.0; stores could hard-delete before).
+        allow delete: if false;
       }
     }
 

@@ -4,13 +4,13 @@ import { Link, useLocalSearchParams } from 'expo-router'
 import { approveStore, rejectStore, useAuth, type Checker } from '@repo/firebase'
 import { storeReadinessHints, type Store, type StoreRejectReason } from '@repo/types'
 import { AppText, Button, Card, Notice, Screen, Sheet, theme } from '@repo/ui'
-import { AdminHeader } from '../../../components/AdminHeader'
-import { StoreCard } from '../../../components/StoreCard'
-import { StoreRejectSheet } from '../../../components/StoreRejectSheet'
-import { formatWhen } from '../../../lib/drivers'
-import { useNow, useSuburbNames } from '../../../lib/hooks'
-import { decisionLine, isResent, storeReviewError } from '../../../lib/stores'
-import { useStores } from '../../../lib/stores-context'
+import { AdminHeader } from '../../../../components/AdminHeader'
+import { StoreCard } from '../../../../components/StoreCard'
+import { StoreRejectSheet } from '../../../../components/StoreRejectSheet'
+import { formatWhen } from '../../../../lib/drivers'
+import { useNow, useSuburbNames } from '../../../../lib/hooks'
+import { decisionLine, isResent, storeReviewError } from '../../../../lib/stores'
+import { useStores } from '../../../../lib/stores-context'
 
 const STATUS_TEXT: Record<Store['approval'], string> = {
   pending: 'Waiting for approval',
@@ -85,6 +85,14 @@ export default function StoreDetailScreen() {
         {error ? <Notice tone="danger">{error}</Notice> : null}
 
         <StoreCard store={store} now={now} suburbName={suburbName} />
+
+        <Link href={`/stores/${store.id}/products`} asChild>
+          {/* One plain style object: Link asChild drops function styles and refuses arrays. */}
+          <Pressable accessibilityRole="link" style={styles.productsLink}>
+            <AppText variant="label">Products →</AppText>
+            <AppText variant="small">Add, edit or hide this store’s products (the store sees “Changed by K&K”).</AppText>
+          </Pressable>
+        </Link>
 
         {store.approval === 'pending' ? (
           <Card>
@@ -171,4 +179,12 @@ const styles = StyleSheet.create({
   actions: { gap: theme.space[2] },
   hints: { gap: theme.space[1], padding: theme.space[3], borderRadius: theme.radius.md, backgroundColor: theme.color.surfaceSunken },
   back: { alignSelf: 'flex-start', minHeight: 40, justifyContent: 'center' },
+  productsLink: {
+    gap: 2,
+    padding: theme.space[4],
+    borderRadius: theme.radius.md,
+    borderWidth: 1,
+    borderColor: theme.color.borderStrong,
+    backgroundColor: theme.color.surfaceCard,
+  },
 })

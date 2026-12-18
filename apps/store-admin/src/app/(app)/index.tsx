@@ -114,7 +114,7 @@ export default function OrdersBoard() {
           <Card>
             <AppText variant="title">You’re approved 🎉</AppText>
             <AppText>
-              Welcome to Klick&Kolleka. Your store starts Closed. Once your products and prices are in, tap Open above and customers can order.
+              Welcome to Klick&Kolleka. Your store starts Closed. Once your products and prices are in (Products, above), tap Open and customers can order.
             </AppText>
           </Card>
         ) : store.approval === 'approved' && store.tradingStatus !== 'open' ? (

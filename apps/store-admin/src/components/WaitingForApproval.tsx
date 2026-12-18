@@ -34,7 +34,7 @@ export function WaitingForApproval({ store }: { store: Store }) {
         <View style={{ gap: theme.space[1] }}>
           {[
             `We’ll call you on ${formatPhone(store.phone)} to check your details.`,
-            'We’ll help you add your products and prices.',
+            'Add your products and prices now, so you’re ready to open (we can help).',
             'We’ll send you the vendor agreement to sign.',
             'Once you’re approved, the Open / Paused / Closed switch appears here and customers can order.',
           ].map((line, i) => (
@@ -43,6 +43,7 @@ export function WaitingForApproval({ store }: { store: Store }) {
             </AppText>
           ))}
         </View>
+        <Button label="Add your products" onPress={() => router.push('/products')} />
       </Card>
 
       <Card>

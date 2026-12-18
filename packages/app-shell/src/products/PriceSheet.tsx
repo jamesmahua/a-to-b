@@ -1,23 +1,32 @@
 import { useEffect, useState } from 'react'
-import { setProductPrice } from '@repo/firebase'
-import { formatRand, getCustomerUnitPrice, type PricingConfig, type Product } from '@repo/types'
+import { setProductPrice, type ProductEditor } from '@repo/firebase'
+import {
+  formatRand,
+  getCustomerUnitPrice,
+  isBigPriceChange,
+  parsePriceInput,
+  priceInputValue,
+  type PricingConfig,
+  type Product,
+} from '@repo/types'
 import { AppText, Button, Notice, Sheet, TextField } from '@repo/ui'
-import { boardActionError } from '../lib/board'
-import { isBigPriceChange, parsePriceInput, priceInputValue } from '../lib/products'
+import { productSaveError } from './errors'
 
 export interface PriceSheetProps {
   /** The product being edited. `null` keeps the sheet closed. */
   product: Product | null
   /** Today's fees, to show what customers will pay. Optional: the sheet works without it. */
   pricing: PricingConfig | null
+  editor: ProductEditor
   onClose: () => void
 }
 
 /**
  * Change one product's price: the store's own price, without the K&K markup.
+ * Shared by store admin and super admin (moved to app-shell in v0.14.0).
  * Shows what the customer will pay, because transparency starts with the store.
  */
-export function PriceSheet({ product, pricing, onClose }: PriceSheetProps) {
+export function PriceSheet({ product, pricing, editor, onClose }: PriceSheetProps) {
   const [text, setText] = useState('')
   const [touched, setTouched] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -51,10 +60,10 @@ export function PriceSheet({ product, pricing, onClose }: PriceSheetProps) {
     setSaving(true)
     setSaveError(null)
     try {
-      await setProductPrice(product.storeId, product.id, parsed.cents)
+      await setProductPrice(product.storeId, product.id, parsed.cents, editor)
       onClose()
     } catch (e) {
-      setSaveError(boardActionError(e))
+      setSaveError(productSaveError(e))
     } finally {
       setSaving(false)
     }

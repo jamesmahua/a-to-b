@@ -257,8 +257,9 @@ describe('stores', () => {
 })
 
 describe('products', () => {
-  const product = (extra: Record<string, unknown> = {}) => ({
-    id: 'p1',
+  // v0.14.0: every write is checked and says who made it (changedBy).
+  const by = (uid: string, role = 'store_admin') => ({ uid, name: 'Thandi', role })
+  const product = (extra: Record<string, unknown> = {}, who = by('storeAdmin')) => ({
     storeId: 'store1',
     vertical: 'essentials',
     categoryId: 'bread',
@@ -271,46 +272,100 @@ describe('products', () => {
     active: true,
     imageUrl: null,
     sort: 1,
-    createdAt: now,
-    updatedAt: now,
+    tags: null,
+    changedBy: who,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
     ...extra,
   })
+  const ref = (who: string, id = 'p1') => doc(as(who), `stores/store1/products/${id}`)
+  const edit = (who: string, change: Record<string, unknown>, role = 'store_admin') =>
+    updateDoc(ref(who), { ...change, changedBy: by(who, role), updatedAt: serverTimestamp() })
+  const seeded = () =>
+    seed(async (db) => {
+      await setDoc(doc(db, 'stores/store1/products/p1'), { ...product(), createdAt: now, updatedAt: now })
+    })
 
-  it('lets the store admin add and edit products', async () => {
-    const db = as('storeAdmin')
-    await assertSucceeds(setDoc(doc(db, 'stores/store1/products/p1'), product()))
-    await assertSucceeds(updateDoc(doc(db, 'stores/store1/products/p1'), { inStock: false }))
+  it('lets the store admin add a product', async () => {
+    await assertSucceeds(setDoc(ref('storeAdmin'), product()))
   })
 
-  it('lets the store admin change a price and mark a product sold out (Products screen)', async () => {
-    await setDoc(doc(as('storeAdmin'), 'stores/store1/products/p1'), product())
-    await assertSucceeds(updateDoc(doc(as('storeAdmin'), 'stores/store1/products/p1'), { basePriceCents: 2450 }))
-    await assertFails(updateDoc(doc(as('storeAdmin'), 'stores/store1/products/p1'), { basePriceCents: 0 }))
-    await assertFails(updateDoc(doc(as('otherStoreAdmin'), 'stores/store1/products/p1'), { basePriceCents: 1 }))
-    await assertFails(updateDoc(doc(as('otherStoreAdmin'), 'stores/store1/products/p1'), { inStock: false }))
+  it('lets the store admin change a price, stock, details and hide a product', async () => {
+    await seeded()
+    await assertSucceeds(edit('storeAdmin', { basePriceCents: 2450 }))
+    await assertSucceeds(edit('storeAdmin', { inStock: false }))
+    await assertSucceeds(edit('storeAdmin', { name: 'Albany Brown', nameLower: 'albany brown', tags: 'loaf' }))
+    await assertSucceeds(edit('storeAdmin', { active: false }))
+    await assertFails(edit('storeAdmin', { basePriceCents: 0 }))
+    await assertFails(edit('storeAdmin', { basePriceCents: 1000001 }))
+    await assertFails(edit('otherStoreAdmin', { basePriceCents: 1 }))
+    await assertFails(edit('otherStoreAdmin', { inStock: false }))
   })
 
-  it('blocks zero or negative prices', async () => {
-    await assertFails(setDoc(doc(as('storeAdmin'), 'stores/store1/products/p2'), product({ basePriceCents: 0 })))
-    await assertFails(setDoc(doc(as('storeAdmin'), 'stores/store1/products/p2'), product({ basePriceCents: -100 })))
+  it('every change must say who made it, with server time', async () => {
+    await seeded()
+    await assertFails(updateDoc(ref('storeAdmin'), { inStock: false })) // old-style write, no changedBy
+    await assertFails(updateDoc(ref('storeAdmin'), { inStock: false, changedBy: by('someoneElse'), updatedAt: serverTimestamp() }))
+    await assertFails(updateDoc(ref('storeAdmin'), { inStock: false, changedBy: by('storeAdmin', 'super_admin'), updatedAt: serverTimestamp() }))
+    await assertFails(updateDoc(ref('storeAdmin'), { inStock: false, changedBy: by('storeAdmin'), updatedAt: now }))
+  })
+
+  it('super admin edits any store’s products, recorded as K&K', async () => {
+    await seeded()
+    await assertSucceeds(edit('admin', { basePriceCents: 1900 }, 'super_admin'))
+    await assertFails(edit('admin', { basePriceCents: 1900 }, 'store_admin'))
+    await assertSucceeds(setDoc(ref('admin', 'p9'), product({}, by('admin', 'super_admin'))))
+  })
+
+  it('checks every field', async () => {
+    const bad = (extra: Record<string, unknown>) => assertFails(setDoc(ref('storeAdmin', 'p2'), product(extra)))
+    await bad({ basePriceCents: 0 })
+    await bad({ basePriceCents: -100 })
+    await bad({ name: '' })
+    await bad({ name: 'x'.repeat(81), nameLower: 'x'.repeat(81) })
+    await bad({ nameLower: 'something else' })
+    await bad({ description: 'x'.repeat(201) })
+    await bad({ tags: 'x'.repeat(121) })
+    await bad({ vertical: 'food' }) // the store is essentials
+    await bad({ storeId: 'store2' })
+    await bad({ imageUrl: 'https://example.com/x.jpg' })
+    await bad({ createdAt: now })
+    await bad({ id: 'p2' })
+    await bad({ extra: true })
   })
 
   it('blocks a store admin adding products to another store', async () => {
-    await assertFails(setDoc(doc(as('otherStoreAdmin'), 'stores/store1/products/p1'), product()))
+    await assertFails(setDoc(doc(as('otherStoreAdmin'), 'stores/store1/products/p1'), product({}, by('otherStoreAdmin'))))
+  })
+
+  it('never deletes products, not even super admin', async () => {
+    await seeded()
+    await assertFails(deleteDoc(ref('storeAdmin')))
+    await assertFails(deleteDoc(ref('admin')))
   })
 
   it('shows active products to anyone, hides inactive ones', async () => {
     await seed(async (db) => {
-      await setDoc(doc(db, 'stores/store1/products/p1'), product())
-      await setDoc(doc(db, 'stores/store1/products/hidden'), product({ id: 'hidden', active: false }))
+      await setDoc(doc(db, 'stores/store1/products/p1'), { ...product(), createdAt: now, updatedAt: now })
+      await setDoc(doc(db, 'stores/store1/products/hidden'), { ...product({ active: false }), createdAt: now, updatedAt: now })
     })
     await assertSucceeds(getDoc(doc(anon(), 'stores/store1/products/p1')))
     await assertFails(getDoc(doc(anon(), 'stores/store1/products/hidden')))
     await assertSucceeds(getDoc(doc(as('storeAdmin'), 'stores/store1/products/hidden')))
   })
-})
 
-// ── Orders ───────────────────────────────────────────────────────────────────
+  it('an approved store’s owner can edit its categories, nothing else alongside', async () => {
+    const cats = [
+      { id: 'bread', name: 'Bread', sort: 1 },
+      { id: 'hot-meals', name: 'Hot meals', sort: 2 },
+    ]
+    await assertSucceeds(updateDoc(doc(as('storeAdmin'), 'stores/store1'), { categories: cats, updatedAt: serverTimestamp() }))
+    await assertFails(
+      updateDoc(doc(as('storeAdmin'), 'stores/store1'), { categories: cats, name: 'New name', updatedAt: serverTimestamp() }),
+    )
+    await assertFails(updateDoc(doc(as('otherStoreAdmin'), 'stores/store1'), { categories: cats, updatedAt: serverTimestamp() }))
+  })
+})
 
 describe('placing an order', () => {
   const create = (db: Firestore, extra: Record<string, unknown> = {}) =>

@@ -118,20 +118,7 @@ export const watchStoreProducts = (
     (err) => onError?.(err),
   )
 
-/** Sold out ↔ in stock. Customers see "Out of stock" and can't add it to their cart. */
-export const setProductInStock = (storeId: string, productId: string, inStock: boolean): Promise<void> =>
-  updateDoc(productRef(storeId, productId), { inStock, updatedAt: serverTimestamp() })
-
-/**
- * The store's own price (no markup), in cents. Orders already placed keep the
- * price saved on them; carts re-check prices at checkout.
- */
-export const setProductPrice = (storeId: string, productId: string, basePriceCents: Cents): Promise<void> => {
-  if (!Number.isInteger(basePriceCents) || basePriceCents <= 0) {
-    return Promise.reject(new Error('Price must be a whole number of cents above zero.'))
-  }
-  return updateDoc(productRef(storeId, productId), { basePriceCents, updatedAt: serverTimestamp() })
-}
+// setProductInStock / setProductPrice moved to products.ts in v0.14.0 (they now record who changed them).
 
 /** Open / Paused / Closed. Paused and Closed stop new orders; open orders carry on. */
 export const setTradingStatus = (storeId: string, tradingStatus: TradingStatus): Promise<void> =>
